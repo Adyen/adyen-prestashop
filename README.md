@@ -39,7 +39,7 @@ Please make sure before you raise an issue that you revisit it on a newly instal
 ## Integration
 The plugin integrates card component (Secured Fields) using Adyen Checkout for all card payments. Currently, the following versions of Web components and Checkout API are utilized in the code:
 * **Checkout API version:** v71
-* **Checkout Web Component version:** 5.65.0
+* **Checkout Web Component version:** 6.48.1
 
 ## License
 MIT license. For more information, see the LICENSE file.

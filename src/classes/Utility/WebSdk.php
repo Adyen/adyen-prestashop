@@ -14,10 +14,10 @@ if (!defined('_PS_VERSION_')) {
  */
 final class WebSdk
 {
-    public const VERSION = '5.65.0';
+    public const VERSION = '6.48.1';
     public const BASE_URL = 'https://checkoutshopper-live.adyen.com/checkoutshopper/sdk/';
-    public const JS_INTEGRITY = 'sha384-6qEAHFy5klBO9QE1zhxuGAKiAe7fVK7SAW7KnLSaYxj2UedBLGHsnNi7NrNcKIQR';
-    public const CSS_INTEGRITY = 'sha384-Dk62669n9Ic7V6K8X7MBAOEZ5IQ9Qq29nW/zPkfwg1ghqyZLiuSc5QYQJ6M72iNR';
+    public const JS_INTEGRITY = 'sha384-41eBIOFomPpNNd9/d6EZz1ZvAILhml5RLiBbIGbl4+NgjPnU2lRVa67pjNIcmE+5';
+    public const CSS_INTEGRITY = 'sha384-A4AEWC3x15wmwFZrgP/8OLBdlkQxLvZ++t42WrSn3CJG5is+XRIuP6sUTpZ4KySP';
 
     /**
      * Returns the URL of the Web SDK script.

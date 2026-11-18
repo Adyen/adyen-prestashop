@@ -15,7 +15,6 @@ $(document).ready(function () {
         url = new URL(location.href),
         formConditions = document.getElementById('conditions-to-approve'),
         checkBox = $(formConditions).find('[name="conditions_to_approve[terms-and-conditions]"]'),
-        paymentStarted = false,
         paymentOptions = $('input[name="payment-option"]');
     let token = document.getElementsByClassName('adyen-token')[0].value;
     let saveStateDataUrl = document.getElementsByClassName('adyen-state-data-url')[0].value;
@@ -75,7 +74,7 @@ $(document).ready(function () {
             "checkoutConfigUrl": checkoutConfigUrl.value + '?discountAmount=' + sessionStorage.getItem('totalDiscount'),
             "showPayButton": true,
             "sessionStorage": sessionStorage,
-            "onStateChange": submitOrder,
+            "onSubmit": submitOrder,
             "onAdditionalDetails": onAdditionalDetails,
             "onPayButtonClick": onPayButtonClick,
             "saveStateDataUrl": saveStateDataUrl + '?token=' + token,
@@ -96,11 +95,18 @@ $(document).ready(function () {
     function replacePlaceOrderButton(type, event) {
         let orderBtn = $("#payment-confirmation button[type=submit]");
 
-        orderBtn.parent().append(
-            $('<div />')
-                .attr('data-adyen-submit-button', 'true')
-                .addClass('center-block')
-        );
+        let walletButtonContainer = $('<div />')
+            .attr('data-adyen-submit-button', 'true')
+            .addClass('center-block');
+
+        // PrestaShop treats a click on any button inside the payment confirmation block as a place order
+        // click and submits the payment form. Adyen Web v6 no longer stops the wallet button click from
+        // bubbling, so it is stopped here.
+        walletButtonContainer[0].addEventListener('click', function (clickEvent) {
+            clickEvent.stopPropagation();
+        });
+
+        orderBtn.parent().append(walletButtonContainer);
         orderBtn.hide();
         if (event) {
             event.stopPropagation();
@@ -117,7 +123,32 @@ $(document).ready(function () {
         return checked ? resolve() : reject();
     }
 
-    function onAdditionalDetails(additionalData) {
+    function redirectToCheckout() {
+        try {
+            const checkoutUrlObject = new URL(checkoutUrl.value);
+            window.location.href = checkoutUrlObject.href;
+        } catch (err) {
+            console.error('Invalid URL, redirection aborted.', err);
+        }
+    }
+
+    /**
+     * Completes the wallet payment sheet and redirects to the next step.
+     *
+     * @param {{resolve: function, reject: function}} actions Adyen Web submit actions
+     * @param {string} nextStepUrl
+     */
+    function finishPayment(actions, nextStepUrl) {
+        if (nextStepUrl.includes('order-confirmation')) {
+            actions.resolve({resultCode: 'Authorised'});
+        } else {
+            actions.reject();
+        }
+
+        window.location.href = nextStepUrl;
+    }
+
+    function onAdditionalDetails(additionalData, actions) {
         if (paymentData) {
             additionalData.paymentData = paymentData
         }
@@ -131,92 +162,55 @@ $(document).ready(function () {
                 window.location.href = response.nextStepUrl;
             },
             error: function () {
-                try {
-                    const checkoutUrlObject = new URL(checkoutUrl.value);
-                    window.location.href = checkoutUrlObject.href;
-                } catch (err) {
-                    console.error('Invalid URL, redirection aborted.', err);
+                if (actions) {
+                    actions.reject();
                 }
+
+                redirectToCheckout();
             }
         });
     }
 
-    function isSameWalletType(savedType, selectedType) {
-        if (!savedType || !selectedType) {
-            return false;
-        }
+    /**
+     * Starts the payment for the wallet component. Called by the checkout controller on component submit,
+     * after the payment method state data is stored.
+     *
+     * @param {object} stateData Web component state data
+     * @param {{resolve: function, reject: function}} actions Adyen Web submit actions
+     */
+    function submitOrder(stateData, actions) {
+        $.ajax({
+            method: 'POST',
+            dataType: 'json',
+            url: paymentUrl.value + '?isXHR=1',
+            data: {},
+            success: function (response) {
+                if (response.nextStepUrl) {
+                    finishPayment(actions, response.nextStepUrl);
 
-        if (savedType === selectedType) {
-            return true;
-        }
-
-        let googlePayAliases = ['googlepay', 'paywithgoogle'];
-
-        return googlePayAliases.includes(savedType) && googlePayAliases.includes(selectedType);
-    }
-
-    function submitOrder() {
-        checkoutController.getPaymentMethodStateData().then(state => {
-            if (state.length === 0 || state.stateData.length === 0 || paymentStarted) {
-                return;
-            }
-            
-            let savedType = state.stateData.paymentMethod ? state.stateData.paymentMethod.type : '';
-            let matchesSelectedWallet = type
-                ? isSameWalletType(savedType, type)
-                : submitButtonReplacingComponents.includes(savedType);
-            if (!matchesSelectedWallet) {
-                return;
-            }
-
-            paymentStarted = true;
-            let cardsData = document.getElementsByClassName('adyen-giftcard-state-data');
-            let stateData = '';
-
-            for (let element of cardsData) {
-                if (element.value !== '') {
-                    stateData += element.value + ',';
+                    return;
                 }
-            }
 
-            $.ajax({
-                method: 'POST',
-                dataType: 'json',
-                url: paymentUrl.value + '?isXHR=1',
-                data: {},
-                success: function (response) {
-                    if (response.nextStepUrl) {
-                        window.location.href = response.nextStepUrl;
-                        return;
-                    }
+                if (!response.action) {
+                    actions.reject();
+                    redirectToCheckout();
 
-                    if (!response.action) {
-                        try {
-                            const checkoutUrlObject = new URL(checkoutUrl.value);
-                            window.location.href = checkoutUrlObject.href;
-                        } catch (err) {
-                            console.error('Invalid URL, redirection aborted.', err);
-                        }
-                        return;
-                    }
-
-                    reference = response.reference;
-                    paymentData = null;
-                    if (response.action.paymentData) {
-                        paymentData = response.action.paymentData;
-                    }
-
-                    checkoutController.handleAction(response.action);
-                },
-                error: function () {
-                    try {
-                        const checkoutUrlObject = new URL(checkoutUrl.value);
-                        window.location.href = checkoutUrlObject.href;
-                    } catch (err) {
-                        console.error('Invalid URL, redirection aborted.', err);
-                    }
+                    return;
                 }
-            });
+
+                reference = response.reference;
+                paymentData = null;
+                if (response.action.paymentData) {
+                    paymentData = response.action.paymentData;
+                }
+
+                // The component handles the action itself (PayPal order token, 3DS2 challenge...)
+                actions.resolve({action: response.action});
+            },
+            error: function () {
+                actions.reject();
+                redirectToCheckout();
+            }
         });
     }
 

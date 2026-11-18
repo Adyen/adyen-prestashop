@@ -14,7 +14,8 @@
     function AdyenDonationsController(config) {
         let donations,
             activeComponent,
-            isStateValid = true;
+            isStateValid = true,
+            donationComponentConfig = {};
 
         const getDonationsInstance = async () => {
             if (!donations) {
@@ -32,7 +33,27 @@
                     throw 'Donations configuration error';
                 }
 
-                donations = await AdyenCheckout(donationsConfig);
+                // Adyen Web v6 does not read the donation settings from paymentMethodsConfiguration anymore,
+                // they are passed to the donation component when it is created.
+                const donationSettings = (donationsConfig.paymentMethodsConfiguration &&
+                    donationsConfig.paymentMethodsConfiguration.donation) || {};
+                const donationAmounts = donationSettings.amounts || {};
+                delete donationsConfig.paymentMethodsConfiguration;
+
+                donationComponentConfig = {
+                    donation: {
+                        type: 'fixedAmounts',
+                        currency: donationAmounts.currency,
+                        values: donationAmounts.values || []
+                    },
+                    nonprofitName: donationSettings.name,
+                    nonprofitDescription: donationSettings.description,
+                    nonprofitUrl: donationSettings.url,
+                    logoUrl: donationSettings.logoUrl,
+                    bannerUrl: donationSettings.backgroundUrl
+                };
+
+                donations = await window.AdyenWeb.AdyenCheckout(donationsConfig);
             }
 
             return Promise.resolve(donations);
@@ -61,11 +82,14 @@
 
                 unmount();
 
-                activeComponent = donationInstance.create('donation', {
-                    'onDonate': handleOnDonate,
-                    'onCancel': handleOnCancel
-                })
-                    .mount(mountingElement);
+                activeComponent = window.AdyenWeb.createComponent('donation', donationInstance, Object.assign(
+                    {},
+                    donationComponentConfig,
+                    {
+                        'onDonate': handleOnDonate,
+                        'onCancel': handleOnCancel
+                    }
+                )).mount(mountingElement);
             })
         }
 

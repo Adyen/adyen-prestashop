@@ -80,9 +80,9 @@
      * requireEmail: boolean,
      * sessionStorage: sessionStorage,
      * onStateChange: function|undefined,
+     * onSubmit: function|undefined,
      * onAdditionalDetails: function|undefined,
      * onAuthorized: function|undefined,
-     * onPaymentAuthorized: function|undefined,
      * onApplePayPaymentAuthorized: function|undefined,
      * onShippingContactSelected: function|undefined,
      * onPaymentDataChanged: function|undefined,
@@ -117,15 +117,11 @@
                 resolve({});
             });
         };
-        config.onAuthorized = config.onAuthorized || function () {
+        config.onAuthorized = config.onAuthorized || function (data, actions) {
+            actions.resolve();
         };
-        config.onPaymentAuthorized = config.onPaymentAuthorized || function () {
-            return new Promise(function (resolve, reject) {
-                resolve({transactionState: 'SUCCESS'});
-            });
-        };
-        config.onApplePayPaymentAuthorized = config.onApplePayPaymentAuthorized || function (resolve, reject, event) {
-            resolve(window.ApplePaySession.STATUS_SUCCESS);
+        config.onApplePayPaymentAuthorized = config.onApplePayPaymentAuthorized || function (data, actions) {
+            actions.resolve();
         };
         config.onPayButtonClick = config.onPayButtonClick || function (resolve, reject) {
             resolve();
@@ -139,21 +135,28 @@
             return config.onPayButtonClick(resolve, reject);
         };
 
+        /**
+         * PayPal passes its own onClick arguments (data, actions) to the handler.
+         */
+        const handlePayPalOnClick = (data, actions) => {
+            if (!actions || typeof actions.resolve !== 'function') {
+                return;
+            }
+
+            return handleOnClick(actions.resolve, actions.reject);
+        };
+
         /* GooglePay callbacks */
-        const handleAuthorized = (paymentData) => {
-            return config.onAuthorized(paymentData);
+        const handleAuthorized = (data, actions) => {
+            return config.onAuthorized(data, actions);
         }
 
         const handlePaymentDataChanged = (intermediatePaymentData) => {
             return config.onPaymentDataChanged(intermediatePaymentData);
         };
 
-        const handlePaymentAuthorized = (paymentData) => {
-            return config.onPaymentAuthorized(paymentData);
-        }
-
-        const handleApplePayPaymentAuthorized = (resolve, reject, event) => {
-            return config.onApplePayPaymentAuthorized(resolve, reject, event);
+        const handleApplePayPaymentAuthorized = (data, actions) => {
+            return config.onApplePayPaymentAuthorized(data, actions);
         }
 
         const handleOnShippingContactSelected = (resolve, reject, event) => {
@@ -167,13 +170,14 @@
         let checkout,
             activeComponent,
             isStateValid = true,
+            paymentMethodsConfiguration = {},
+            paymentMethodsResponse = {paymentMethods: [], storedPaymentMethods: []},
             sessionStorage = config.sessionStorage || window.sessionStorage;
 
         let googlePaymentDataCallbacks = {};
         if (config.requireAddress) {
             googlePaymentDataCallbacks = {
-                onPaymentDataChanged: handlePaymentDataChanged,
-                onPaymentAuthorized: handlePaymentAuthorized,
+                onPaymentDataChanged: handlePaymentDataChanged
             };
         }
 
@@ -181,7 +185,7 @@
             "paywithgoogle": {
                 onClick: handleOnClick,
                 isExpress: true,
-                callbackIntents: config.requireAddress ? ['SHIPPING_ADDRESS', 'PAYMENT_AUTHORIZATION'] : [],
+                callbackIntents: config.requireAddress ? ['SHIPPING_ADDRESS'] : [],
                 shippingAddressRequired: config.requireAddress,
                 emailRequired: config.requireEmail,
                 shippingAddressParameters: {
@@ -196,7 +200,7 @@
             "googlepay": {
                 onClick: handleOnClick,
                 isExpress: true,
-                callbackIntents: config.requireAddress ? ['SHIPPING_ADDRESS', 'PAYMENT_AUTHORIZATION'] : [],
+                callbackIntents: config.requireAddress ? ['SHIPPING_ADDRESS'] : [],
                 shippingAddressRequired: config.requireAddress,
                 emailRequired: config.requireEmail,
                 shippingAddressParameters: {
@@ -211,15 +215,17 @@
             "paypal": {
                 blockPayPalCreditButton: true,
                 blockPayPalPayLaterButton: true,
-                onClick: (source, event, self) => {
-                    return handleOnClick(event.resolve, event.reject);
-                }
+                onClick: handlePayPalOnClick
             },
             "giftcard": {
                 type: 'giftcard',
                 showPayButton: true,
                 onBalanceCheck: function (resolve, reject, data) {
                     config.balanceCheck(resolve, reject, data);
+                },
+                // Partial payments are handled by the module itself (the component is re-mounted once the
+                // gift card is applied), so the SDK order request is intentionally left pending.
+                onOrderRequest: function (resolve, reject, data) {
                 }
             }
         };
@@ -248,16 +254,12 @@
             if (!checkout) {
                 let checkoutConfig = await AdyenComponents.CheckoutConfigProvider.getConfiguration(config.checkoutConfigUrl);
 
+                // The fetched configuration is cached and shared between controllers, so work on a copy.
+                checkoutConfig = Object.assign({}, checkoutConfig);
+
                 checkoutConfig.onChange = handleOnChange;
-                checkoutConfig.onSubmit = handleOnChange;
+                checkoutConfig.onSubmit = handleOnSubmit;
                 checkoutConfig.onAdditionalDetails = handleAdditionalDetails;
-                checkoutConfig.onAuthorized = handleAuthorized;
-                checkoutConfig.onPaymentDataChanged = handlePaymentDataChanged;
-                checkoutConfig.onPaymentAuthorized = handlePaymentAuthorized;
-                checkoutConfig.onApplePayPaymentAuthorized = handleApplePayPaymentAuthorized;
-                if (config.onShippingContactSelected) {
-                    checkoutConfig.onShippingContactSelected = handleOnShippingContactSelected;
-                }
 
                 if (config.showPayButton) {
                     checkoutConfig.showPayButton = true;
@@ -265,10 +267,35 @@
                     checkoutConfig.showPayButton = false;
                 }
 
-                checkout = await AdyenCheckout(checkoutConfig);
+                // Country code is mandatory in Adyen Web v6.
+                if (!checkoutConfig.countryCode) {
+                    checkoutConfig.countryCode = getFallbackCountryCode(checkoutConfig.locale);
+                }
+
+                // Adyen Web v6 applies paymentMethodsConfiguration only to Drop-in, so the per-method
+                // settings are kept here and passed to each component when it is created.
+                paymentMethodsConfiguration = checkoutConfig.paymentMethodsConfiguration || {};
+                paymentMethodsResponse = checkoutConfig.paymentMethodsResponse ||
+                    {paymentMethods: [], storedPaymentMethods: []};
+                delete checkoutConfig.paymentMethodsConfiguration;
+
+                checkout = await window.AdyenWeb.AdyenCheckout(checkoutConfig);
             }
 
             return Promise.resolve(checkout);
+        };
+
+        /**
+         * Returns the country part of the locale (en-US, en_US) or an empty string if there is none.
+         *
+         * @param {string|undefined} locale
+         *
+         * @returns {string}
+         */
+        const getFallbackCountryCode = (locale) => {
+            const parts = String(locale || '').split(/[-_]/);
+
+            return parts.length > 1 ? parts[1].toUpperCase() : '';
         };
 
         const handleOnChange = (state) => {
@@ -339,8 +366,40 @@
             return paymentMethod.type === 'scheme' && !paymentMethod.hasOwnProperty('encryptedSecurityCode');
         };
 
-        const handleAdditionalDetails = (state) => {
-            config.onAdditionalDetails(state.data);
+        /**
+         * Adyen Web v6 expects every submit to be completed through actions.resolve or actions.reject.
+         *
+         * Components with their own pay button (wallets) hand the payment request over to the page script
+         * through config.onSubmit, after the state data is stored. All other components are submitted with the
+         * shop place order button, so a submit from the component itself (for example the Enter key or
+         * Click to Pay) is handled as a state change only.
+         */
+        const handleOnSubmit = (state, component, actions) => {
+            if (!config.onSubmit) {
+                const isClickToPay = state.isValid && state.data && state.data.paymentMethod &&
+                    isClickToPayPaymentMethod(state.data.paymentMethod);
+
+                handleOnChange(state);
+                actions.reject();
+
+                if (!isClickToPay && component && typeof component.setStatus === 'function') {
+                    component.setStatus('ready');
+                }
+
+                return;
+            }
+
+            isStateValid = state.isValid;
+
+            saveStateData(state.data).then(() => {
+                config.onSubmit(state.data, actions, component);
+            }).catch(() => {
+                actions.reject();
+            });
+        };
+
+        const handleAdditionalDetails = (state, component, actions) => {
+            config.onAdditionalDetails(state.data, actions);
         };
 
         /**
@@ -373,17 +432,21 @@
                     return;
                 }
 
-                let paymentMethodConfig = findSpecificPaymentMethodConfig(paymentType) ||
-                    findStoredPaymentMethodConfig(checkoutInstance, storedPaymentMethodId);
+                let paymentMethodConfig = Object.assign(
+                    {},
+                    findBackendPaymentMethodConfig(paymentType),
+                    findSpecificPaymentMethodConfig(paymentType) ||
+                    findStoredPaymentMethodConfig(checkoutInstance, storedPaymentMethodId) ||
+                    {}
+                );
 
-                // If there is applepay specific configuration then set country code to configuration
-                if ('applepay' === paymentType &&
-                    paymentMethodConfig) {
-                    paymentMethodConfig.countryCode = checkoutInstance.options.countryCode;
+                if ('googlepay' === paymentType || 'paywithgoogle' === paymentType) {
+                    paymentMethodConfig.configuration = getGooglePayConfiguration(checkoutInstance, paymentType);
                 }
 
-                activeComponent = checkoutInstance.create(
+                activeComponent = window.AdyenWeb.createComponent(
                     giftCards.includes(paymentType) ? 'giftcard' : paymentType,
+                    checkoutInstance,
                     paymentMethodConfig
                 ).mount(mountElement);
 
@@ -478,12 +541,59 @@
             return paymentMethodSpecificConfig[paymentType] || null;
         };
 
+        /**
+         * Returns the per-method settings from the checkout configuration endpoint. Card settings are keyed
+         * under 'card'. Wallet settings are not component options and are handled separately.
+         *
+         * @param {string} paymentType
+         *
+         * @returns {object}
+         */
+        const findBackendPaymentMethodConfig = (paymentType) => {
+            if (wallets.includes(paymentType)) {
+                return {};
+            }
+
+            if (paymentType === 'scheme') {
+                let cardConfig = Object.assign({}, paymentMethodsConfiguration.card || {});
+                // Removed in Adyen Web v6, brands are always rendered inside the card number field.
+                delete cardConfig.showBrandsUnderCardNumber;
+
+                return cardConfig;
+            }
+
+            return Object.assign({}, paymentMethodsConfiguration[paymentType] || {});
+        };
+
+        /**
+         * Google Pay merchant identifiers must be set in the component "configuration" object in Adyen Web v6.
+         * Values from the payment methods response are used as a base and the ones from the module
+         * configuration, if set, take precedence.
+         *
+         * @returns {object}
+         */
+        const getGooglePayConfiguration = (checkoutInstance, paymentType) => {
+            const responsePaymentMethod = findPaymentMethodConfig(checkoutInstance, paymentType) || {};
+            const backendConfig = paymentMethodsConfiguration.googlepay || paymentMethodsConfiguration.paywithgoogle || {};
+            let configuration = Object.assign({}, responsePaymentMethod.configuration || {});
+
+            if (backendConfig.merchantId) {
+                configuration.merchantId = backendConfig.merchantId;
+            }
+
+            if (backendConfig.gatewayMerchantId) {
+                configuration.gatewayMerchantId = backendConfig.gatewayMerchantId;
+            }
+
+            return configuration;
+        };
+
         const findStoredPaymentMethodConfig = (checkoutInstance, storedPaymentMethodId) => {
             if (!storedPaymentMethodId) {
                 return null;
             }
 
-            for (const paymentMethod of checkoutInstance.options.paymentMethodsResponse.storedPaymentMethods) {
+            for (const paymentMethod of paymentMethodsResponse.storedPaymentMethods || []) {
                 if (paymentMethod.id === storedPaymentMethodId) {
                     return {
                         ...paymentMethod,
@@ -502,7 +612,7 @@
 
             let isGiftCard = giftCards.includes(paymentMethodType);
 
-            for (const paymentMethod of checkoutInstance.options.paymentMethodsResponse.paymentMethods) {
+            for (const paymentMethod of paymentMethodsResponse.paymentMethods || []) {
                 if (paymentMethod.type === paymentMethodType) {
                     return paymentMethod;
                 }

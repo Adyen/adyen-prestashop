@@ -65,6 +65,30 @@ class AdyenOfficialAdyenDonationsConfigModuleFrontController extends ModuleFront
             ->donation((string) Context::getContext()->shop->id)
             ->getDonationSettings($merchantReference, (string) (empty($currencyFactor) ? 1 : $currencyFactor));
 
-        AdyenPrestaShopUtility::dieJson($result);
+        $config = $result->toArray();
+        if (!$result->isSuccessful() || empty($config)) {
+            AdyenPrestaShopUtility::dieJson($result);
+        }
+
+        // Adyen Web v6 requires the country code when the checkout instance is created.
+        $config['countryCode'] = $this->getCountryCode($order);
+        $config['locale'] = Context::getContext()->getTranslator()->getLocale();
+
+        AdyenPrestaShopUtility::dieJsonArray($config);
+    }
+
+    /**
+     * Returns the ISO code of the order invoice address country, with the shop context country as a fallback.
+     *
+     * @param Order $order
+     *
+     * @return string
+     */
+    private function getCountryCode(Order $order): string
+    {
+        $address = new Address((int) $order->id_address_invoice);
+        $isoCode = $address->id_country ? Country::getIsoById((int) $address->id_country) : '';
+
+        return $isoCode ?: (string) Context::getContext()->country->iso_code;
     }
 }

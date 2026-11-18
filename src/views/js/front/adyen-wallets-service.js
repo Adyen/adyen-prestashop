@@ -5,7 +5,6 @@ var AdyenWallets = window.AdyenWallets || {};
 
     function AdyenWalletsService() {
         let checkoutController = {},
-            paymentStarted = false,
             pspReference = '',
             reference = '',
             paymentData = null,
@@ -49,13 +48,8 @@ var AdyenWallets = window.AdyenWallets || {};
                     "requireAddress": !userLoggedIn,
                     "requireEmail": !userLoggedIn,
                     "sessionStorage": sessionStorage,
-                    "onStateChange": (function (type) {
-                        return function () {
-                            submitOrder(type);
-                        }
-                    })(type),
+                    "onSubmit": submitOrder,
                     "onAuthorized": onAuthorized,
-                    "onPaymentAuthorized": onPaymentAuthorized,
                     "onPaymentDataChanged": onPaymentDataChanged,
                     "onApplePayPaymentAuthorized": onApplePayPaymentAuthorized,
                     "onShippingContactSelected": onShippingContactSelected,
@@ -138,83 +132,85 @@ var AdyenWallets = window.AdyenWallets || {};
             return '';
         }
 
-        function submitOrder(type) {
-            checkoutController[type].getPaymentMethodStateData().then(state => {
-                if (state.length === 0 ||
-                    (paymentStarted && (type === 'paywithgoogle' || type === 'googlepay' || type === 'applepay'))) {
-                    return;
-                }
+        /**
+         * Completes the wallet payment sheet and redirects to the next step.
+         *
+         * @param {{resolve: function, reject: function}} actions Adyen Web submit actions
+         * @param {string} nextStepUrl
+         */
+        function finishPayment(actions, nextStepUrl) {
+            if (nextStepUrl.includes('order-confirmation')) {
+                actions.resolve({resultCode: 'Authorised'});
+            } else {
+                actions.reject();
+            }
 
-                type = (state.stateData && state.stateData.paymentMethod) ? state.stateData.paymentMethod.type : '';
+            window.location.href = nextStepUrl;
+        }
 
-                let shippingAddress = $('[name=adyenShippingAddress]').val();
-                let billingAddress = $('[name=adyenBillingAddress]').val();
-                let email = $('[name=adyenEmail]').val();
-                let userLoggedIn = $('[name=adyenLoggedIn]').length;
+        /**
+         * Starts the payment for the wallet component. Called by the checkout controller on component submit,
+         * after the payment method state data is stored. For guests, the address and email inputs are filled
+         * in the wallet onAuthorized callback, which Adyen Web calls before the submit.
+         *
+         * @param {object} stateData Web component state data
+         * @param {{resolve: function, reject: function}} actions Adyen Web submit actions
+         */
+        function submitOrder(stateData, actions) {
+            type = (stateData && stateData.paymentMethod) ? stateData.paymentMethod.type : '';
 
-                if (type === 'applepay' && !userLoggedIn) {
-                    return;
-                }
+            let data = {
+                'adyenShippingAddress': $('[name=adyenShippingAddress]').val(),
+                'adyenBillingAddress': $('[name=adyenBillingAddress]').val(),
+                'adyenEmail': $('[name=adyenEmail]').val()
+            };
 
-                if (type === 'paywithgoogle' || type === 'googlepay' || type === 'applepay') {
-                    paymentStarted = true;
-                }
+            if (productData) {
+                data.product = productData;
+            }
 
-                let data;
+            let paymentUrl = document.getElementsByClassName('adyen-action-url')[0];
 
-                if (productData) {
-                    data = {
-                        'product': productData,
-                        'adyenShippingAddress': shippingAddress,
-                        'adyenBillingAddress': billingAddress,
-                        'adyenEmail': email
-                    };
-                } else {
-                    data = {
-                        'adyenShippingAddress': shippingAddress,
-                        'adyenBillingAddress': billingAddress,
-                        'adyenEmail': email
-                    };
-                }
+            $.ajax({
+                method: 'POST',
+                dataType: 'json',
+                url: paymentUrl.value + '?isXHR=1',
+                data: data,
+                success: function (response) {
+                    if (response.nextStepUrl) {
+                        finishPayment(actions, response.nextStepUrl);
 
-                let paymentUrl = document.getElementsByClassName('adyen-action-url')[0];
-
-                $.ajax({
-                    method: 'POST',
-                    dataType: 'json',
-                    url: paymentUrl.value + '?isXHR=1',
-                    data: data,
-                    success: function (response) {
-                        if (response.nextStepUrl) {
-                            window.location.href = response.nextStepUrl;
-                            return;
-                        }
-
-                        if (!response.action) {
-                            window.location.reload();
-                            return;
-                        }
-
-                        if (response.pspReference) {
-                            pspReference = response.pspReference;
-                        }
-
-                        reference = response.reference;
-                        paymentData = null;
-                        if (response.action.paymentData) {
-                            paymentData = response.action.paymentData;
-                        }
-
-                        checkoutController[type].handleAction(response.action);
-                    },
-                    error: function () {
-                        window.location.reload();
+                        return;
                     }
-                });
+
+                    if (!response.action) {
+                        actions.reject();
+                        window.location.reload();
+
+                        return;
+                    }
+
+                    if (response.pspReference) {
+                        pspReference = response.pspReference;
+                    }
+
+                    reference = response.reference;
+                    paymentData = null;
+                    if (response.action.paymentData) {
+                        paymentData = response.action.paymentData;
+                    }
+
+                    // The component handles the action itself (PayPal order token, 3DS2 challenge...)
+                    actions.resolve({action: response.action});
+                },
+                error: function () {
+                    actions.reject();
+                    window.location.reload();
+                }
             });
         }
 
-        function onAdditionalDetails(additionalData) {
+        function onAdditionalDetails(additionalData, actions) {
             if (paymentData) {
                 additionalData.paymentData = paymentData
 
@@ -241,20 +237,26 @@ var AdyenWallets = window.AdyenWallets || {};
                     window.location.href = response.nextStepUrl;
                 },
                 error: function () {
+                    if (actions) {
+                        actions.reject();
+                    }
+
                     window.location.reload();
                 }
             });
         }
 
-        function onAuthorized(paymentData) {
-        }
+        /**
+         * Google Pay onAuthorized callback (Adyen Web v6). Stores the shopper address and email for guests
+         * before the payment is submitted.
+         *
+         * @param {{authorizedEvent: object}} data authorizedEvent is the Google Pay payment data
+         * @param {{resolve: function, reject: function}} actions
+         */
+        function onAuthorized(data, actions) {
+            let paymentData = (data && data.authorizedEvent) || {};
 
-        function onPaymentAuthorized(paymentData) {
-            return new Promise(function (resolve, reject) {
-                let shippingAddressInput = $('[name=adyenShippingAddress]'),
-                    billingAddressInput = $('[name=adyenBillingAddress]'),
-                    emailInput = $('[name=adyenEmail]');
-
+            if (paymentData.shippingAddress) {
                 let shippingAddress = {
                     firstName: paymentData.shippingAddress.name,
                     lastName: '',
@@ -266,12 +268,12 @@ var AdyenWallets = window.AdyenWallets || {};
                     phone: paymentData.shippingAddress.phoneNumber
                 };
 
-                shippingAddressInput.val(JSON.stringify(shippingAddress));
-                billingAddressInput.val(JSON.stringify(shippingAddress));
-                emailInput.val(JSON.stringify(paymentData.email));
+                $('[name=adyenShippingAddress]').val(JSON.stringify(shippingAddress));
+                $('[name=adyenBillingAddress]').val(JSON.stringify(shippingAddress));
+                $('[name=adyenEmail]').val(JSON.stringify(paymentData.email));
+            }
 
-                resolve({transactionState: 'SUCCESS'});
-            });
+            actions.resolve();
         }
 
         /**
@@ -338,14 +340,27 @@ var AdyenWallets = window.AdyenWallets || {};
         }
 
         /**
-         * Configure the callback to get the shopper's information from Apple Pay
+         * Apple Pay onAuthorized callback (Adyen Web v6). Stores the shopper address and email for guests
+         * before the payment is submitted.
+         *
+         * @param {{authorizedEvent: object}} data authorizedEvent is the ApplePayPaymentAuthorizedEvent
+         * @param {{resolve: function, reject: function}} actions
          */
-        function onApplePayPaymentAuthorized(resolve, reject, event) {
-            let shippingContact = event.payment.shippingContact;
+        function onApplePayPaymentAuthorized(data, actions) {
+            let payment = (data && data.authorizedEvent && data.authorizedEvent.payment) || {},
+                shippingContact = payment.shippingContact;
+
+            if (!shippingContact) {
+                actions.reject();
+
+                return;
+            }
+
+            let addressLines = shippingContact.addressLines || [];
             let shippingAddress = {
                 firstName: shippingContact.givenName,
                 lastName: shippingContact.familyName,
-                street: shippingContact.addressLines.length > 0 ? shippingContact.addressLines[0] : '',
+                street: addressLines.length > 0 ? addressLines[0] : '',
                 city: shippingContact.locality,
                 state: shippingContact.administrativeArea,
                 country: shippingContact.countryCode,
@@ -353,51 +368,11 @@ var AdyenWallets = window.AdyenWallets || {};
                 phone: shippingContact.phoneNumber,
             };
 
-            let type = 'applepay';
+            $('[name=adyenShippingAddress]').val(JSON.stringify(shippingAddress));
+            $('[name=adyenBillingAddress]').val(JSON.stringify(shippingAddress));
+            $('[name=adyenEmail]').val(JSON.stringify(shippingContact.emailAddress));
 
-            if (!checkoutController[type].getPaymentMethodStateData() || paymentStarted) {
-                return;
-            }
-
-            paymentStarted = true;
-            let data;
-
-            if (productData) {
-                data = {
-                    "product": productData,
-                    'adyenShippingAddress': JSON.stringify(shippingAddress),
-                    'adyenBillingAddress': JSON.stringify(shippingAddress),
-                    'adyenEmail': JSON.stringify(shippingContact.emailAddress)
-                };
-            } else {
-                data = {
-                    'adyenShippingAddress': JSON.stringify(shippingAddress),
-                    'adyenBillingAddress': JSON.stringify(shippingAddress),
-                    'adyenEmail': JSON.stringify(shippingContact.emailAddress)
-                };
-            }
-
-            let paymentUrl = document.getElementsByClassName('adyen-action-url')[0];
-
-            $.ajax({
-                method: 'POST',
-                dataType: 'json',
-                url: paymentUrl.value + '?isXHR=1',
-                data: data,
-                success: function (response) {
-                    if (response.nextStepUrl.includes('order-confirmation')) {
-                        resolve(window.ApplePaySession.STATUS_SUCCESS);
-                        window.location.href = response.nextStepUrl;
-                    } else {
-                        reject(window.ApplePaySession.STATUS_FAILURE);
-                        window.location.href = response.nextStepUrl;
-                    }
-                },
-                error: function () {
-                    reject(window.ApplePaySession.STATUS_FAILURE);
-                    window.location.reload();
-                }
-            });
+            actions.resolve();
         }
 
         /**
