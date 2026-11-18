@@ -414,6 +414,7 @@ class AdyenOfficial extends PaymentModule
                         'prestaVersion' => _PS_VERSION_,
                         'checkoutUrl' => $this->context->link->getPageLink('order', true, null),
                         'clickToPayLabel' => $this->l('Finish payment by saved Credit Card'),
+                        'orderTotalAmount' => $this->context->cart->getOrderTotal(),
                     ]);
 
                     $paymentOption->setForm(
@@ -486,6 +487,7 @@ class AdyenOfficial extends PaymentModule
                     'prestaVersion' => _PS_VERSION_,
                     'checkoutUrl' => $this->context->link->getPageLink('order', true, null),
                     'clickToPayLabel' => $this->l('Finish payment by saved Credit Card'),
+                    'orderTotalAmount' => $this->context->cart->getOrderTotal(),
                 ]);
 
                 $paymentOption->setForm(
