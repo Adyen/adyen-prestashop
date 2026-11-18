@@ -103,7 +103,10 @@ class AdyenOfficialPaymentConfigExpressCheckoutModuleFrontController extends Mod
         }
 
         $cartId = $this->context->cart->id ?: 0;
-        if ($cartId !== 0) {
+        $productId = (int) Tools::getValue('id_product');
+        // On the product page the amount must be calculated for the product only, even if the shopper
+        // already has other products in the cart (same rule as in postProcess for the initial config).
+        if ($cartId !== 0 && $productId === 0) {
             $cart = new Cart($cartId);
             if (!$cart->id) {
                 AdyenPrestaShopUtility::die400(['message' => 'Invalid parameters.']);
@@ -126,9 +129,15 @@ class AdyenOfficialPaymentConfigExpressCheckoutModuleFrontController extends Mod
             return $config;
         }
 
-        if ((int) Tools::getValue('id_product') === 0) {
+        if ($productId === 0) {
             AdyenPrestaShopUtility::die400(['message' => 'Invalid parameters.']);
         }
+
+        // updateCartWithAddresses also sets the temporary address on the shopper's cart from the context.
+        // Keep the original addresses so that an existing cart is left untouched.
+        $contextCart = $this->context->cart;
+        $contextDeliveryAddressId = $contextCart->id_address_delivery;
+        $contextInvoiceAddressId = $contextCart->id_address_invoice;
 
         $cart = $this->createEmptyCart();
         $cart = $this->updateCartWithAddresses($data, $cart);
@@ -141,6 +150,12 @@ class AdyenOfficialPaymentConfigExpressCheckoutModuleFrontController extends Mod
         $address = new Address($cart->id_address_delivery);
         $address->delete();
         $cart->delete();
+
+        if ($contextCart->id) {
+            $contextCart->id_address_delivery = $contextDeliveryAddressId;
+            $contextCart->id_address_invoice = $contextInvoiceAddressId;
+            $contextCart->update();
+        }
 
         return $config;
     }
