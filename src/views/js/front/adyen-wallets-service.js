@@ -6,6 +6,8 @@ var AdyenWallets = window.AdyenWallets || {};
     function AdyenWalletsService() {
         let checkoutController = {},
             paymentStarted = false,
+            applePayStateData = null,
+            applePayStateDataResolver = null,
             pspReference = '',
             reference = '',
             paymentData = null,
@@ -49,9 +51,9 @@ var AdyenWallets = window.AdyenWallets || {};
                     "requireAddress": !userLoggedIn,
                     "requireEmail": !userLoggedIn,
                     "sessionStorage": sessionStorage,
-                    "onStateChange": (function (type) {
-                        return function () {
-                            submitOrder(type);
+                    "onSubmit": (function (type) {
+                        return function (stateData) {
+                            submitOrder(type, stateData);
                         }
                     })(type),
                     "onAuthorized": onAuthorized,
@@ -138,79 +140,120 @@ var AdyenWallets = window.AdyenWallets || {};
             return '';
         }
 
-        function submitOrder(type) {
-            checkoutController[type].getPaymentMethodStateData().then(state => {
-                if (state.length === 0 ||
-                    (paymentStarted && (type === 'paywithgoogle' || type === 'googlepay' || type === 'applepay'))) {
+        function isSameWalletType(savedType, walletType) {
+            if (!savedType || !walletType) {
+                return false;
+            }
+
+            if (savedType === walletType) {
+                return true;
+            }
+
+            let googlePayAliases = ['googlepay', 'paywithgoogle'];
+
+            return googlePayAliases.includes(savedType) && googlePayAliases.includes(walletType);
+        }
+
+        function waitForApplePayStateData() {
+            return new Promise(resolve => {
+                if (applePayStateData) {
+                    resolve(applePayStateData);
+
                     return;
                 }
 
-                type = (state.stateData && state.stateData.paymentMethod) ? state.stateData.paymentMethod.type : '';
+                applePayStateDataResolver = resolve;
+            });
+        }
 
-                let shippingAddress = $('[name=adyenShippingAddress]').val();
-                let billingAddress = $('[name=adyenBillingAddress]').val();
-                let email = $('[name=adyenEmail]').val();
-                let userLoggedIn = $('[name=adyenLoggedIn]').length;
+        function submitOrder(walletType, stateData) {
+            let savedType = (stateData && stateData.paymentMethod) ? stateData.paymentMethod.type : '';
 
-                if (type === 'applepay' && !userLoggedIn) {
-                    return;
+            if (!isSameWalletType(savedType, walletType)) {
+                checkoutController[walletType].setStatusReady();
+
+                return;
+            }
+
+            let userLoggedIn = $('[name=adyenLoggedIn]').length;
+
+            // Guest Apple Pay sends the payment from onApplePayPaymentAuthorized, which waits for this saved state data.
+            if (walletType === 'applepay' && !userLoggedIn) {
+                applePayStateData = stateData;
+                if (applePayStateDataResolver) {
+                    applePayStateDataResolver(stateData);
                 }
 
-                if (type === 'paywithgoogle' || type === 'googlepay' || type === 'applepay') {
-                    paymentStarted = true;
-                }
+                return;
+            }
 
-                let data;
+            if (paymentStarted && (walletType === 'paywithgoogle' || walletType === 'googlepay' || walletType === 'applepay')) {
+                checkoutController[walletType].setStatusReady();
 
-                if (productData) {
-                    data = {
-                        'product': productData,
-                        'adyenShippingAddress': shippingAddress,
-                        'adyenBillingAddress': billingAddress,
-                        'adyenEmail': email
-                    };
-                } else {
-                    data = {
-                        'adyenShippingAddress': shippingAddress,
-                        'adyenBillingAddress': billingAddress,
-                        'adyenEmail': email
-                    };
-                }
+                return;
+            }
 
-                let paymentUrl = document.getElementsByClassName('adyen-action-url')[0];
+            // onAdditionalDetails reads the service level type when it sends the additional details.
+            type = savedType;
 
-                $.ajax({
-                    method: 'POST',
-                    dataType: 'json',
-                    url: paymentUrl.value + '?isXHR=1',
-                    data: data,
-                    success: function (response) {
-                        if (response.nextStepUrl) {
-                            window.location.href = response.nextStepUrl;
-                            return;
-                        }
+            let shippingAddress = $('[name=adyenShippingAddress]').val();
+            let billingAddress = $('[name=adyenBillingAddress]').val();
+            let email = $('[name=adyenEmail]').val();
 
-                        if (!response.action) {
-                            window.location.reload();
-                            return;
-                        }
+            if (type === 'paywithgoogle' || type === 'googlepay' || type === 'applepay') {
+                paymentStarted = true;
+            }
 
-                        if (response.pspReference) {
-                            pspReference = response.pspReference;
-                        }
+            let data;
 
-                        reference = response.reference;
-                        paymentData = null;
-                        if (response.action.paymentData) {
-                            paymentData = response.action.paymentData;
-                        }
+            if (productData) {
+                data = {
+                    'product': productData,
+                    'adyenShippingAddress': shippingAddress,
+                    'adyenBillingAddress': billingAddress,
+                    'adyenEmail': email
+                };
+            } else {
+                data = {
+                    'adyenShippingAddress': shippingAddress,
+                    'adyenBillingAddress': billingAddress,
+                    'adyenEmail': email
+                };
+            }
 
-                        checkoutController[type].handleAction(response.action);
-                    },
-                    error: function () {
-                        window.location.reload();
+            let paymentUrl = document.getElementsByClassName('adyen-action-url')[0];
+
+            $.ajax({
+                method: 'POST',
+                dataType: 'json',
+                url: paymentUrl.value + '?isXHR=1',
+                data: data,
+                success: function (response) {
+                    if (response.nextStepUrl) {
+                        window.location.href = response.nextStepUrl;
+                        return;
                     }
-                });
+
+                    if (!response.action) {
+                        window.location.reload();
+                        return;
+                    }
+
+                    if (response.pspReference) {
+                        pspReference = response.pspReference;
+                    }
+
+                    reference = response.reference;
+                    paymentData = null;
+                    if (response.action.paymentData) {
+                        paymentData = response.action.paymentData;
+                    }
+
+                    checkoutController[walletType].handleAction(response.action);
+                },
+                error: function () {
+                    window.location.reload();
+                }
             });
         }
 
@@ -353,9 +396,9 @@ var AdyenWallets = window.AdyenWallets || {};
                 phone: shippingContact.phoneNumber,
             };
 
-            let type = 'applepay';
+            if (paymentStarted) {
+                reject(window.ApplePaySession.STATUS_FAILURE);
 
-            if (!checkoutController[type].getPaymentMethodStateData() || paymentStarted) {
                 return;
             }
 
@@ -379,24 +422,37 @@ var AdyenWallets = window.AdyenWallets || {};
 
             let paymentUrl = document.getElementsByClassName('adyen-action-url')[0];
 
-            $.ajax({
-                method: 'POST',
-                dataType: 'json',
-                url: paymentUrl.value + '?isXHR=1',
-                data: data,
-                success: function (response) {
-                    if (response.nextStepUrl.includes('order-confirmation')) {
-                        resolve(window.ApplePaySession.STATUS_SUCCESS);
-                        window.location.href = response.nextStepUrl;
-                    } else {
+            // Adyen calls onSubmit before this callback, and the payment controller reads the Apple Pay token from the
+            // session, so the request waits until submitOrder confirms that the token is saved.
+            waitForApplePayStateData().then(() => {
+                $.ajax({
+                    method: 'POST',
+                    dataType: 'json',
+                    url: paymentUrl.value + '?isXHR=1',
+                    data: data,
+                    success: function (response) {
+                        if (response.nextStepUrl && response.nextStepUrl.includes('order-confirmation')) {
+                            resolve(window.ApplePaySession.STATUS_SUCCESS);
+                            window.location.href = response.nextStepUrl;
+
+                            return;
+                        }
+
                         reject(window.ApplePaySession.STATUS_FAILURE);
-                        window.location.href = response.nextStepUrl;
+
+                        if (response.nextStepUrl) {
+                            window.location.href = response.nextStepUrl;
+
+                            return;
+                        }
+
+                        window.location.reload();
+                    },
+                    error: function () {
+                        reject(window.ApplePaySession.STATUS_FAILURE);
+                        window.location.reload();
                     }
-                },
-                error: function () {
-                    reject(window.ApplePaySession.STATUS_FAILURE);
-                    window.location.reload();
-                }
+                });
             });
         }
 

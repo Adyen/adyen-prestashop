@@ -71,6 +71,16 @@ class AdyenOfficialPaymentProductModuleFrontController extends PaymentController
 
         $type = !empty($additionalData['paymentMethod']['type']) ? $additionalData['paymentMethod']['type'] : '';
 
+        // Checked before the cart is emptied below, so a request without a payment keeps the shopper's cart.
+        if ($type === '') {
+            AdyenPrestaShopUtility::die400(['message' => 'Payment method state data is missing.']);
+        }
+
+        // A second submit waits for the session lock of the first one, so the order of the first submit exists by now.
+        if ($this->context->cart->orderExists()) {
+            AdyenPrestaShopUtility::die400(['message' => 'Order for this cart already exists.']);
+        }
+
         $currencyId = (int) $this->context->currency->id;
         $langId = (int) $this->context->language->id;
 
