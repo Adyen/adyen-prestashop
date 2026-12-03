@@ -130,29 +130,8 @@ $(document).ready(function () {
             success: function (response) {
                 window.location.href = response.nextStepUrl;
             },
-            error: function () {
-                try {
-                    const checkoutUrlObject = new URL(checkoutUrl.value);
-                    window.location.href = checkoutUrlObject.href;
-                } catch (err) {
-                    console.error('Invalid URL, redirection aborted.', err);
-                }
-            }
+            error: redirectToCheckout
         });
-    }
-
-    function isSameWalletType(savedType, selectedType) {
-        if (!savedType || !selectedType) {
-            return false;
-        }
-
-        if (savedType === selectedType) {
-            return true;
-        }
-
-        let googlePayAliases = ['googlepay', 'paywithgoogle'];
-
-        return googlePayAliases.includes(savedType) && googlePayAliases.includes(selectedType);
     }
 
     function submitOrder(submittedStateData) {
@@ -164,7 +143,7 @@ $(document).ready(function () {
 
         let savedType = submittedStateData.paymentMethod ? submittedStateData.paymentMethod.type : '';
         let matchesSelectedWallet = type
-            ? isSameWalletType(savedType, type)
+            ? AdyenComponents.CheckoutController.isSamePaymentMethodType(savedType, type)
             : submitButtonReplacingComponents.includes(savedType);
         if (!matchesSelectedWallet) {
             checkoutController.setStatusReady();
@@ -186,39 +165,37 @@ $(document).ready(function () {
             dataType: 'json',
             url: paymentUrl.value + '?isXHR=1',
             data: {},
-            success: function (response) {
-                if (response.nextStepUrl) {
-                    window.location.href = response.nextStepUrl;
-                    return;
-                }
-
-                if (!response.action) {
-                    try {
-                        const checkoutUrlObject = new URL(checkoutUrl.value);
-                        window.location.href = checkoutUrlObject.href;
-                    } catch (err) {
-                        console.error('Invalid URL, redirection aborted.', err);
-                    }
-                    return;
-                }
-
-                reference = response.reference;
-                paymentData = null;
-                if (response.action.paymentData) {
-                    paymentData = response.action.paymentData;
-                }
-
-                checkoutController.handleAction(response.action);
-            },
-            error: function () {
-                try {
-                    const checkoutUrlObject = new URL(checkoutUrl.value);
-                    window.location.href = checkoutUrlObject.href;
-                } catch (err) {
-                    console.error('Invalid URL, redirection aborted.', err);
-                }
-            }
+            success: handlePaymentResponse,
+            error: redirectToCheckout
         });
+    }
+
+    function handlePaymentResponse(response) {
+        if (response.nextStepUrl) {
+            window.location.href = response.nextStepUrl;
+
+            return;
+        }
+
+        if (!response.action) {
+            redirectToCheckout();
+
+            return;
+        }
+
+        reference = response.reference;
+        paymentData = response.action.paymentData ? response.action.paymentData : null;
+
+        checkoutController.handleAction(response.action);
+    }
+
+    function redirectToCheckout() {
+        try {
+            const checkoutUrlObject = new URL(checkoutUrl.value);
+            window.location.href = checkoutUrlObject.href;
+        } catch (err) {
+            console.error('Invalid URL, redirection aborted.', err);
+        }
     }
 
     function isPaymentStepCurrent() {

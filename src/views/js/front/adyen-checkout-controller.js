@@ -66,7 +66,27 @@
             'resursgiftcard', 'rotterdampas', 'genericgiftcard', 'schoolspullenpas', 'sparnord', 'sparebank',
             'svs', 'universalgiftcard', 'vvvcadeaubon', 'vvvgiftcard', 'webshopgiftcard', 'winkelcheque',
             'winterkledingpas', 'xponcard', 'yourgift', 'prosodie_illicado'
-        ];
+        ],
+        googlePayTypes = ['googlepay', 'paywithgoogle'];
+
+    /**
+     * Google Pay has two payment method types, googlepay and paywithgoogle, depending on the merchant account.
+     *
+     * @param {string} firstType
+     * @param {string} secondType
+     * @returns {boolean}
+     */
+    function isSamePaymentMethodType(firstType, secondType) {
+        if (!firstType || !secondType) {
+            return false;
+        }
+
+        if (firstType === secondType) {
+            return true;
+        }
+
+        return googlePayTypes.includes(firstType) && googlePayTypes.includes(secondType);
+    }
 
     /**
      * Handles Adyen web components mounting and session data managing.
@@ -548,19 +568,11 @@
             let isGiftCard = giftCards.includes(paymentMethodType);
 
             for (const paymentMethod of checkoutInstance.options.paymentMethodsResponse.paymentMethods) {
-                if (paymentMethod.type === paymentMethodType) {
+                if (isSamePaymentMethodType(paymentMethod.type, paymentMethodType)) {
                     return paymentMethod;
                 }
 
                 if (isGiftCard && paymentMethod.brand === paymentMethodType) {
-                    return paymentMethod;
-                }
-
-                if (paymentMethodType === 'googlepay' && paymentMethod.type === 'paywithgoogle') {
-                    return paymentMethod;
-                }
-
-                if (paymentMethodType === 'paywithgoogle' && paymentMethod.type === 'googlepay') {
                     return paymentMethod;
                 }
             }
@@ -582,5 +594,6 @@
         this.getGiftCardStateData = getGiftCardStateData;
     }
 
+    CheckoutController.isSamePaymentMethodType = isSamePaymentMethodType;
     AdyenComponents.CheckoutController = CheckoutController;
 })();

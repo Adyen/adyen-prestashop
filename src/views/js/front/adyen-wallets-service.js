@@ -140,20 +140,6 @@ var AdyenWallets = window.AdyenWallets || {};
             return '';
         }
 
-        function isSameWalletType(savedType, walletType) {
-            if (!savedType || !walletType) {
-                return false;
-            }
-
-            if (savedType === walletType) {
-                return true;
-            }
-
-            let googlePayAliases = ['googlepay', 'paywithgoogle'];
-
-            return googlePayAliases.includes(savedType) && googlePayAliases.includes(walletType);
-        }
-
         function waitForApplePayStateData() {
             return new Promise(resolve => {
                 if (applePayStateData) {
@@ -169,7 +155,7 @@ var AdyenWallets = window.AdyenWallets || {};
         function submitOrder(walletType, stateData) {
             let savedType = (stateData && stateData.paymentMethod) ? stateData.paymentMethod.type : '';
 
-            if (!isSameWalletType(savedType, walletType)) {
+            if (!AdyenComponents.CheckoutController.isSamePaymentMethodType(savedType, walletType)) {
                 checkoutController[walletType].setStatusReady();
 
                 return;
@@ -179,10 +165,7 @@ var AdyenWallets = window.AdyenWallets || {};
 
             // Guest Apple Pay sends the payment from onApplePayPaymentAuthorized, which waits for this saved state data.
             if (walletType === 'applepay' && !userLoggedIn) {
-                applePayStateData = stateData;
-                if (applePayStateDataResolver) {
-                    applePayStateDataResolver(stateData);
-                }
+                resolveApplePayStateData(stateData);
 
                 return;
             }
@@ -229,32 +212,44 @@ var AdyenWallets = window.AdyenWallets || {};
                 url: paymentUrl.value + '?isXHR=1',
                 data: data,
                 success: function (response) {
-                    if (response.nextStepUrl) {
-                        window.location.href = response.nextStepUrl;
-                        return;
-                    }
-
-                    if (!response.action) {
-                        window.location.reload();
-                        return;
-                    }
-
-                    if (response.pspReference) {
-                        pspReference = response.pspReference;
-                    }
-
-                    reference = response.reference;
-                    paymentData = null;
-                    if (response.action.paymentData) {
-                        paymentData = response.action.paymentData;
-                    }
-
-                    checkoutController[walletType].handleAction(response.action);
+                    handlePaymentResponse(response, walletType);
                 },
                 error: function () {
                     window.location.reload();
                 }
             });
+        }
+
+        function handlePaymentResponse(response, walletType) {
+            if (response.nextStepUrl) {
+                window.location.href = response.nextStepUrl;
+
+                return;
+            }
+
+            if (!response.action) {
+                window.location.reload();
+
+                return;
+            }
+
+            if (response.pspReference) {
+                pspReference = response.pspReference;
+            }
+
+            reference = response.reference;
+            paymentData = response.action.paymentData ? response.action.paymentData : null;
+
+            checkoutController[walletType].handleAction(response.action);
+        }
+
+        function resolveApplePayStateData(stateData) {
+            applePayStateData = stateData;
+            if (!applePayStateDataResolver) {
+                return;
+            }
+
+            applePayStateDataResolver(stateData);
         }
 
         function onAdditionalDetails(additionalData) {
@@ -396,7 +391,9 @@ var AdyenWallets = window.AdyenWallets || {};
                 phone: shippingContact.phoneNumber,
             };
 
-            if (paymentStarted) {
+            // Without the Apple Pay token Adyen does not call onSubmit, so the state data that the payment waits for
+            // never comes.
+            if (paymentStarted || !hasApplePayToken(event)) {
                 reject(window.ApplePaySession.STATUS_FAILURE);
 
                 return;
@@ -431,22 +428,7 @@ var AdyenWallets = window.AdyenWallets || {};
                     url: paymentUrl.value + '?isXHR=1',
                     data: data,
                     success: function (response) {
-                        if (response.nextStepUrl && response.nextStepUrl.includes('order-confirmation')) {
-                            resolve(window.ApplePaySession.STATUS_SUCCESS);
-                            window.location.href = response.nextStepUrl;
-
-                            return;
-                        }
-
-                        reject(window.ApplePaySession.STATUS_FAILURE);
-
-                        if (response.nextStepUrl) {
-                            window.location.href = response.nextStepUrl;
-
-                            return;
-                        }
-
-                        window.location.reload();
+                        handleApplePayResponse(response, resolve, reject);
                     },
                     error: function () {
                         reject(window.ApplePaySession.STATUS_FAILURE);
@@ -454,6 +436,29 @@ var AdyenWallets = window.AdyenWallets || {};
                     }
                 });
             });
+        }
+
+        function hasApplePayToken(event) {
+            return !!(event && event.payment && event.payment.token && event.payment.token.paymentData);
+        }
+
+        function handleApplePayResponse(response, resolve, reject) {
+            if (response.nextStepUrl && response.nextStepUrl.includes('order-confirmation')) {
+                resolve(window.ApplePaySession.STATUS_SUCCESS);
+                window.location.href = response.nextStepUrl;
+
+                return;
+            }
+
+            reject(window.ApplePaySession.STATUS_FAILURE);
+
+            if (response.nextStepUrl) {
+                window.location.href = response.nextStepUrl;
+
+                return;
+            }
+
+            window.location.reload();
         }
 
         /**
