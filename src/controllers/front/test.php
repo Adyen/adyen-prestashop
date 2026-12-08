@@ -43,6 +43,7 @@ use AdyenPayment\Classes\E2ETest\Services\AuthorizationService;
 use AdyenPayment\Classes\E2ETest\Services\CreateCheckoutSeedDataService;
 use AdyenPayment\Classes\E2ETest\Services\CreateInitialSeedDataService;
 use AdyenPayment\Classes\E2ETest\Services\CreateWebhooksSeedDataService;
+use AdyenPayment\Classes\E2ETest\Services\E2EEnvironment;
 use AdyenPayment\Classes\Utility\AdyenPrestaShopUtility;
 
 /**
@@ -72,6 +73,13 @@ class AdyenOfficialTestModuleFrontController extends ModuleFrontController
      */
     public function postProcess()
     {
+        // The controller signs webhook data with the shop HMAC key and seeds integration data over
+        // an unauthenticated request. It must run only in the E2E test environment. Any other
+        // install, including one that ships this source file, gets a 404 and no further processing.
+        if (!E2EEnvironment::isEnabled()) {
+            AdyenPrestaShopUtility::die404();
+        }
+
         $payload = json_decode(Tools::file_get_contents('php://input'), true);
 
         if ($payload['getHmacSignature'] && $payload['data']) {
