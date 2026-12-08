@@ -29,7 +29,7 @@ class AdyenOfficial extends PaymentModule
     {
         $this->name = 'adyenofficial';
         $this->tab = 'payments_gateways';
-        $this->version = '7.5.1';
+        $this->version = '7.5.2';
 
         $this->author = $this->l('Adyen');
         $this->need_instance = 0;
