@@ -571,8 +571,8 @@ class AdyenOfficial extends PaymentModule
     }
 
     /**
-     * Returns the surcharge, the order total it was calculated on and the total including it, formatted
-     * in the cart currency, for the One Page Checkout Place order button and cart summary. The surcharge
+     * Returns the order total the surcharge was calculated on and the total including the surcharge, formatted
+     * in the cart currency, for the One Page Checkout Place order button. The surcharge
      * is added to the order only when the order is created, so the cart total shown by One Page Checkout
      * does not include it.
      *
@@ -586,7 +586,7 @@ class AdyenOfficial extends PaymentModule
         // Context::getCurrentLocale() does not exist before PrestaShop 1.7.6, and One Page Checkout
         // exists only from PrestaShop 9.2, so the module check comes first.
         if ($surcharge <= 0 || !Module::isEnabled('ps_onepagecheckout')) {
-            return ['surchargeAmount' => '', 'surchargeTotal' => '', 'surchargeBase' => ''];
+            return ['surchargeTotal' => '', 'surchargeBase' => ''];
         }
 
         $currency = new Currency($cart->id_currency);
@@ -594,7 +594,6 @@ class AdyenOfficial extends PaymentModule
         $orderTotal = $cart->getOrderTotal();
 
         return [
-            'surchargeAmount' => $locale->formatPrice($surcharge, $currency->iso_code),
             'surchargeTotal' => $locale->formatPrice($orderTotal + $surcharge, $currency->iso_code),
             'surchargeBase' => $locale->formatPrice($orderTotal, $currency->iso_code),
         ];

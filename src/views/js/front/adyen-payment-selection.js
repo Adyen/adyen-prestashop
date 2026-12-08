@@ -10,8 +10,8 @@ $(document).ready(function () {
     let placeOrder = onePageCheckout ? $('#opc-pay-button') : $(divPlaceOrder).find('[type=submit]');
     // The Place order button state OPC set last, before any change made here; null until known.
     let opcPayButtonEnabled = null;
-    // Per element: the text OPC rendered and the text written here, to tell OPC rewrites apart.
-    let surchargeTexts = {};
+    // The button amount OPC rendered and the amount written here, to tell OPC rewrites apart.
+    let payAmountTexts = null;
     let formConditions = null;
     let checkBox = $();
     let checkoutController = null;
@@ -287,29 +287,24 @@ $(document).ready(function () {
     }
 
     // The surcharge is added to the order only when it is created, so OPC shows the cart total
-    // without it on the Place order button and in the cart summary.
+    // without it on the Place order button.
     function applyOpcSurcharge() {
-        if (!onePageCheckout) {
+        let payAmount = document.getElementById('opc-pay-amount');
+
+        if (!onePageCheckout || !payAmount) {
             return;
         }
 
         let surcharge = getSelectedSurcharge();
-        let totalLine = findCartTotalLine();
-        let payAmount = document.getElementById('opc-pay-amount');
-        let totalValue = findCartTotalValue(totalLine, surcharge && surcharge.base);
-        let opcPayAmount = readOpcText('payAmount', payAmount);
-        let opcCartTotal = readOpcText('cartTotal', totalValue);
-        let opcTotal = opcPayAmount !== null ? opcPayAmount : opcCartTotal;
+        let opcPayAmount = readOpcPayAmount(payAmount);
 
         // The surcharge total was calculated on the cart total of the last payment list render.
-        // When OPC shows another total, the list has not caught up yet and OPC's values stay.
-        if (surcharge && digitsOf(opcTotal) !== digitsOf(surcharge.base)) {
+        // When OPC shows another total, the list has not caught up yet and OPC's amount stays.
+        if (surcharge && digitsOf(opcPayAmount) !== digitsOf(surcharge.base)) {
             surcharge = null;
         }
 
-        writeSurchargeText('payAmount', payAmount, surcharge && surcharge.total);
-        writeSurchargeText('cartTotal', totalValue, surcharge && surcharge.total);
-        renderSurchargeLine(totalLine, surcharge);
+        writePayAmount(payAmount, surcharge ? surcharge.total : opcPayAmount);
     }
 
     function digitsOf(text) {
@@ -331,124 +326,30 @@ $(document).ready(function () {
         }
 
         return {
-            amount: paymentForm.find('.adyen-surcharge-amount').val(),
             total: total,
-            base: paymentForm.find('.adyen-surcharge-base').val(),
-            label: paymentForm.find('.adyen-surcharge-label').val()
+            base: paymentForm.find('.adyen-surcharge-base').val()
         };
     }
 
-    // Returns the text OPC rendered last, remembering it when OPC has rewritten the element.
-    function readOpcText(key, element) {
-        if (!element) {
-            return null;
+    // Returns the amount OPC rendered last, remembering it when OPC has rewritten the element.
+    function readOpcPayAmount(element) {
+        if (!payAmountTexts || element.textContent !== payAmountTexts.applied) {
+            payAmountTexts = {original: element.textContent, applied: element.textContent};
         }
 
-        let texts = surchargeTexts[key];
-
-        if (!texts || element.textContent !== texts.applied) {
-            texts = surchargeTexts[key] = {original: element.textContent, applied: element.textContent};
-        }
-
-        return texts.original;
+        return payAmountTexts.original;
     }
 
-    function writeSurchargeText(key, element, value) {
-        if (!element) {
-            return;
-        }
-
-        let texts = surchargeTexts[key];
-        let text = value || texts.original;
-
-        if (value) {
-            element.setAttribute('data-adyen-surcharge-total', '');
-        } else {
-            element.removeAttribute('data-adyen-surcharge-total');
-        }
-
+    function writePayAmount(element, text) {
         if (element.textContent !== text) {
             element.textContent = text;
         }
 
-        texts.applied = text;
+        payAmountTexts.applied = text;
     }
 
-    // Hummingbird shows the total without tax first and the total with tax second when prices are
-    // displayed without tax; the surcharge total includes tax, so it goes into the line that shows
-    // the total it was calculated on, or into the line it was written to before.
-    function findCartTotalValue(totalLine, base) {
-        if (!totalLine) {
-            return null;
-        }
-
-        let written = totalLine.querySelector('[data-adyen-surcharge-total]');
-
-        if (written) {
-            return written;
-        }
-
-        let values = totalLine.querySelectorAll('.cart-summary__value, .value');
-
-        for (let value of values) {
-            if (base && digitsOf(value.textContent) === digitsOf(base)) {
-                return value;
-            }
-        }
-
-        return values[0] || null;
-    }
-
-    // The cart summary is in the aside column of the checkout page, outside .one-page-checkout.
-    function findCartTotalLine() {
-        // The gift card summary lines also carry .cart-total, with .cart-summary-subtotals.
-        return document.querySelector('.cart-summary__total')
-            || document.querySelector('.cart-total:not(.cart-summary-subtotals)');
-    }
-
-    function renderSurchargeLine(totalLine, surcharge) {
-        let line = document.querySelector('.adyen-surcharge-line');
-
-        if (!totalLine || !surcharge) {
-            if (line) {
-                line.remove();
-            }
-
-            return;
-        }
-
-        let text = surcharge.label + surcharge.amount;
-
-        if (line && line.nextElementSibling === totalLine && line.dataset.text === text) {
-            return;
-        }
-
-        if (line) {
-            line.remove();
-        }
-
-        line = document.createElement('div');
-        line.classList.add('cart-summary-line', 'cart-summary__line', 'adyen-surcharge-line');
-        line.dataset.text = text;
-
-        let label = document.createElement('span');
-        label.classList.add('label', 'cart-summary__label');
-        label.textContent = surcharge.label;
-
-        let value = document.createElement('span');
-        value.classList.add('value', 'cart-summary__value');
-        value.textContent = surcharge.amount;
-
-        line.appendChild(label);
-        line.appendChild(value);
-        totalLine.parentNode.insertBefore(line, totalLine);
-    }
-
-    // OPC rewrites the button amount and re-renders the cart summary on cart updates, so the
-    // surcharge is applied again after each of them. Writes happen only when the text differs,
-    // so the observer does not trigger itself in a loop.
-    // OPC rewrites the button amount and re-renders the cart summary, which is outside
-    // .one-page-checkout, so the observed root is the closest element that holds both.
+    // OPC rewrites the button amount on cart updates, so the surcharge is applied again after each
+    // of them. Writes happen only when the text differs, so the observer does not trigger itself.
     function observeOpcSurchargeTargets() {
         let root = document.querySelector('.one-page-checkout');
 
@@ -456,9 +357,10 @@ $(document).ready(function () {
             return;
         }
 
-        let totalLine = findCartTotalLine();
+        // The Place order button is in the checkout footer, outside .one-page-checkout.
+        let payAmount = document.getElementById('opc-pay-amount');
 
-        while (totalLine && root.parentElement && !root.contains(totalLine)) {
+        while (payAmount && root.parentElement && !root.contains(payAmount)) {
             root = root.parentElement;
         }
 
