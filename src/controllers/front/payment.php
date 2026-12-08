@@ -69,14 +69,34 @@ class AdyenOfficialPaymentModuleFrontController extends PaymentController
         $additionalData = is_array($additionalData) ? $additionalData : [];
         $giftCardsData = SessionService::get('giftCardsData', false);
         $giftCardsData = is_array($giftCardsData) ? $giftCardsData : [];
-        $data['adyen-additional-data'] = json_encode($additionalData);
 
-        $type = array_key_exists('adyen-type', $data) ? $data['adyen-type'] : '';
-        if ($this->isAjaxRequest()) {
-            $type = $additionalData['paymentMethod']['type'];
+        $isAjax = $this->isAjaxRequest();
+        $type = $isAjax ? ($additionalData['paymentMethod']['type'] ?? '') : ($data['adyen-type'] ?? '');
+
+        if ($isAjax && $type === '') {
+            AdyenPrestaShopUtility::die400(['message' => 'Payment method state data is missing.']);
         }
 
+        if (!$isAjax) {
+            $additionalData = $this->getStateDataForSelectedPaymentMethod($additionalData, $type, $data);
+        }
+
+        $data['adyen-additional-data'] = json_encode($additionalData);
+
         $cart = $this->context->cart;
+
+        // FrontController::init replaces a cart that already has an order with an empty one, so a submit that arrives
+        // after the first one created the order ends here.
+        if (!$cart->nbProducts()) {
+            $this->handleEmptyCart();
+        }
+
+        // A submit that arrives before the first one created the order waits for the session lock above, so the
+        // order of the first submit exists by now.
+        if ($cart->orderExists()) {
+            $this->handleExistingOrder($cart);
+        }
+
         $customer = $this->context->customer;
 
         $customerEmail = array_key_exists('adyenEmail', $data) ?
@@ -165,6 +185,105 @@ class AdyenOfficialPaymentModuleFrontController extends PaymentController
             $this->errors[] = $message;
             $this->redirectWithNotifications(Context::getContext()->link->getPageLink('order'));
         }
+    }
+
+    /**
+     * The session keeps the state data of the last component that saved it, which can belong to another payment
+     * method or to a newly entered payment method of the same type as the selected stored one.
+     *
+     * @param array $stateData
+     * @param string $type
+     * @param array $data
+     *
+     * @return array
+     */
+    private function getStateDataForSelectedPaymentMethod(array $stateData, string $type, array $data): array
+    {
+        $selectedStoredId = !empty($data['adyen-stored-value']) ? (string) ($data['adyen-payment-method-id'] ?? '') : '';
+        $stateDataStoredId = (string) ($stateData['paymentMethod']['storedPaymentMethodId'] ?? '');
+        $isSameType = $this->isStateDataForPaymentMethod($stateData, $type);
+        // Browser data is needed for 3D Secure and does not depend on the payment method that saved it.
+        $browserData = array_intersect_key($stateData, array_flip(['browserInfo', 'origin', 'riskData']));
+
+        if ($isSameType && $stateDataStoredId === $selectedStoredId) {
+            return $stateData;
+        }
+
+        // Without payment method data the payment request is built from the selected payment method type.
+        if ($selectedStoredId === '') {
+            return $browserData;
+        }
+
+        // Stored payment methods other than cards do not save state data, so the selected stored method is used.
+        return array_merge(
+            $browserData,
+            ['paymentMethod' => ['type' => $type, 'storedPaymentMethodId' => $selectedStoredId]]
+        );
+    }
+
+    /**
+     * The cart that has the order is no longer known here, so the shopper is not sent to its order confirmation.
+     *
+     * @return void
+     */
+    private function handleEmptyCart()
+    {
+        if ($this->isAjaxRequest()) {
+            AdyenPrestaShopUtility::die400(['message' => 'Cart is empty.']);
+        }
+
+        // The order history is available only to registered customers.
+        Tools::redirect($this->context->link->getPageLink(
+            $this->context->customer->isLogged() ? 'history' : 'index',
+            true
+        ));
+    }
+
+    /**
+     * @param Cart $cart
+     *
+     * @return void
+     */
+    private function handleExistingOrder(Cart $cart)
+    {
+        if ($this->isAjaxRequest()) {
+            AdyenPrestaShopUtility::die400(['message' => 'Order for this cart already exists.']);
+        }
+
+        Tools::redirect($this->context->link->getPageLink(
+            'order-confirmation',
+            true,
+            null,
+            [
+                'id_cart' => (int) $cart->id,
+                'id_module' => (int) $this->module->id,
+                'id_order' => (int) Order::getIdByCartId((int) $cart->id),
+                'key' => $cart->secure_key,
+            ]
+        ));
+    }
+
+    /**
+     * @param array $stateData
+     * @param string $type
+     *
+     * @return bool
+     */
+    private function isStateDataForPaymentMethod(array $stateData, string $type): bool
+    {
+        $stateDataType = $stateData['paymentMethod']['type'] ?? '';
+
+        if ($stateDataType === '' || $type === '' || $stateDataType === $type) {
+            return true;
+        }
+
+        $googlePayCodes = [(string) PaymentMethodCode::googlePay(), (string) PaymentMethodCode::payWithGoogle()];
+        if (in_array($stateDataType, $googlePayCodes, true) && in_array($type, $googlePayCodes, true)) {
+            return true;
+        }
+
+        // The gift card component sends the generic giftcard type for every gift card brand.
+        return PaymentMethodCode::isGiftCard($stateDataType) && PaymentMethodCode::isGiftCard($type);
     }
 
     /**

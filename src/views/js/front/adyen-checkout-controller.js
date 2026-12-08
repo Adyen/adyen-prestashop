@@ -66,7 +66,27 @@
             'resursgiftcard', 'rotterdampas', 'genericgiftcard', 'schoolspullenpas', 'sparnord', 'sparebank',
             'svs', 'universalgiftcard', 'vvvcadeaubon', 'vvvgiftcard', 'webshopgiftcard', 'winkelcheque',
             'winterkledingpas', 'xponcard', 'yourgift', 'prosodie_illicado'
-        ];
+        ],
+        googlePayTypes = ['googlepay', 'paywithgoogle'];
+
+    /**
+     * Google Pay has two payment method types, googlepay and paywithgoogle, depending on the merchant account.
+     *
+     * @param {string} firstType
+     * @param {string} secondType
+     * @returns {boolean}
+     */
+    function isSamePaymentMethodType(firstType, secondType) {
+        if (!firstType || !secondType) {
+            return false;
+        }
+
+        if (firstType === secondType) {
+            return true;
+        }
+
+        return googlePayTypes.includes(firstType) && googlePayTypes.includes(secondType);
+    }
 
     /**
      * Handles Adyen web components mounting and session data managing.
@@ -80,6 +100,7 @@
      * requireEmail: boolean,
      * sessionStorage: sessionStorage,
      * onStateChange: function|undefined,
+     * onSubmit: function|undefined,
      * onAdditionalDetails: function|undefined,
      * onAuthorized: function|undefined,
      * onPaymentAuthorized: function|undefined,
@@ -249,7 +270,7 @@
                 let checkoutConfig = await AdyenComponents.CheckoutConfigProvider.getConfiguration(config.checkoutConfigUrl);
 
                 checkoutConfig.onChange = handleOnChange;
-                checkoutConfig.onSubmit = handleOnChange;
+                checkoutConfig.onSubmit = handleOnSubmit;
                 checkoutConfig.onAdditionalDetails = handleAdditionalDetails;
                 checkoutConfig.onAuthorized = handleAuthorized;
                 checkoutConfig.onPaymentDataChanged = handlePaymentDataChanged;
@@ -274,7 +295,9 @@
         const handleOnChange = (state) => {
             isStateValid = state.isValid;
 
-            if (isStateValid) {
+            // A component with its own submit handler saves its state data only on submit, so its changes do not
+            // overwrite the state data that another component saved in the shared session.
+            if (isStateValid && !config.onSubmit) {
                 saveStateData(state.data).then(response => {
                     if (isStateValid && !clickToPayHandled && isClickToPayPaymentMethod(state.data.paymentMethod)) {
                         clickToPayHandled = true;
@@ -288,6 +311,35 @@
             }
 
             config.onStateChange();
+        };
+
+        // onStateChange also fires on mount, unmount and every input change, so a payment must start only from here.
+        const handleOnSubmit = (state) => {
+            if (!config.onSubmit) {
+                handleOnChange(state);
+
+                return;
+            }
+
+            isStateValid = state.isValid;
+            if (!isStateValid) {
+                setStatusReady();
+
+                return;
+            }
+
+            // The payment request reads the state data from the session, so it must not start before the save succeeds.
+            saveStateData(state.data).then(response => {
+                if (!response.ok) {
+                    window.location.reload();
+
+                    return;
+                }
+
+                config.onSubmit(state.data);
+            }).catch(() => {
+                window.location.reload();
+            });
         };
 
         const saveStateData = (stateData) => {
@@ -336,7 +388,11 @@
          * @returns {boolean}
          */
         const isClickToPayPaymentMethod = (paymentMethod) => {
-            return paymentMethod.type === 'scheme' && !paymentMethod.hasOwnProperty('encryptedSecurityCode');
+            // A card without a security code (optional CVC, stored card) is not Click to Pay; only Click to Pay
+            // state data carries the srcScheme and srcCorrelationId fields.
+            return paymentMethod.type === 'scheme' &&
+                paymentMethod.hasOwnProperty('srcScheme') &&
+                paymentMethod.hasOwnProperty('srcCorrelationId');
         };
 
         const handleAdditionalDetails = (state) => {
@@ -404,6 +460,15 @@
         const handleAction = (action) => {
             activeComponent.handleAction(action);
         }
+
+        /**
+         * Returns the mounted component from the loading state to the ready state, after a submit that sends no payment.
+         */
+        const setStatusReady = () => {
+            if (activeComponent) {
+                activeComponent.setStatus('ready');
+            }
+        };
 
         /**
          * Unmounts the active web component (f there is one) and resets the payment method state
@@ -503,19 +568,11 @@
             let isGiftCard = giftCards.includes(paymentMethodType);
 
             for (const paymentMethod of checkoutInstance.options.paymentMethodsResponse.paymentMethods) {
-                if (paymentMethod.type === paymentMethodType) {
+                if (isSamePaymentMethodType(paymentMethod.type, paymentMethodType)) {
                     return paymentMethod;
                 }
 
                 if (isGiftCard && paymentMethod.brand === paymentMethodType) {
-                    return paymentMethod;
-                }
-
-                if (paymentMethodType === 'googlepay' && paymentMethod.type === 'paywithgoogle') {
-                    return paymentMethod;
-                }
-
-                if (paymentMethodType === 'paywithgoogle' && paymentMethod.type === 'googlepay') {
                     return paymentMethod;
                 }
             }
@@ -526,6 +583,7 @@
         this.mount = mount;
         this.handleAdditionalAction = handleAdditionalAction;
         this.handleAction = handleAction;
+        this.setStatusReady = setStatusReady;
         this.unmount = unmount;
         this.getPaymentMethodStateData = getPaymentMethodStateData;
         this.isPaymentMethodStateReinitializationRequired = isPaymentMethodStateReinitializationRequired;
@@ -536,5 +594,6 @@
         this.getGiftCardStateData = getGiftCardStateData;
     }
 
+    CheckoutController.isSamePaymentMethodType = isSamePaymentMethodType;
     AdyenComponents.CheckoutController = CheckoutController;
 })();

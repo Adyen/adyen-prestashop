@@ -75,7 +75,7 @@ $(document).ready(function () {
             "checkoutConfigUrl": checkoutConfigUrl.value + '?discountAmount=' + sessionStorage.getItem('totalDiscount'),
             "showPayButton": true,
             "sessionStorage": sessionStorage,
-            "onStateChange": submitOrder,
+            "onSubmit": submitOrder,
             "onAdditionalDetails": onAdditionalDetails,
             "onPayButtonClick": onPayButtonClick,
             "saveStateDataUrl": saveStateDataUrl + '?token=' + token,
@@ -130,94 +130,72 @@ $(document).ready(function () {
             success: function (response) {
                 window.location.href = response.nextStepUrl;
             },
-            error: function () {
-                try {
-                    const checkoutUrlObject = new URL(checkoutUrl.value);
-                    window.location.href = checkoutUrlObject.href;
-                } catch (err) {
-                    console.error('Invalid URL, redirection aborted.', err);
-                }
-            }
+            error: redirectToCheckout
         });
     }
 
-    function isSameWalletType(savedType, selectedType) {
-        if (!savedType || !selectedType) {
-            return false;
+    function submitOrder(submittedStateData) {
+        if (!submittedStateData || paymentStarted) {
+            checkoutController.setStatusReady();
+
+            return;
         }
 
-        if (savedType === selectedType) {
-            return true;
+        let savedType = submittedStateData.paymentMethod ? submittedStateData.paymentMethod.type : '';
+        let matchesSelectedWallet = type
+            ? AdyenComponents.CheckoutController.isSamePaymentMethodType(savedType, type)
+            : submitButtonReplacingComponents.includes(savedType);
+        if (!matchesSelectedWallet) {
+            checkoutController.setStatusReady();
+
+            return;
         }
 
-        let googlePayAliases = ['googlepay', 'paywithgoogle'];
+        let giftCardApplied = Array.from(document.getElementsByClassName('adyen-giftcard-state-data'))
+            .some(element => element.value !== '');
 
-        return googlePayAliases.includes(savedType) && googlePayAliases.includes(selectedType);
-    }
-
-    function submitOrder() {
-        checkoutController.getPaymentMethodStateData().then(state => {
-            if (state.length === 0 || state.stateData.length === 0 || paymentStarted) {
-                return;
-            }
-            
-            let savedType = state.stateData.paymentMethod ? state.stateData.paymentMethod.type : '';
-            let matchesSelectedWallet = type
-                ? isSameWalletType(savedType, type)
-                : submitButtonReplacingComponents.includes(savedType);
-            if (!matchesSelectedWallet) {
-                return;
-            }
-
+        // Without a gift card PayPal stays unlocked, so the shopper can click it again after closing the PayPal window.
+        // With a gift card every payment request authorises the gift card again, so PayPal is locked as well.
+        if (savedType !== 'paypal' || giftCardApplied) {
             paymentStarted = true;
-            let cardsData = document.getElementsByClassName('adyen-giftcard-state-data');
-            let stateData = '';
+        }
 
-            for (let element of cardsData) {
-                if (element.value !== '') {
-                    stateData += element.value + ',';
-                }
-            }
-
-            $.ajax({
-                method: 'POST',
-                dataType: 'json',
-                url: paymentUrl.value + '?isXHR=1',
-                data: {},
-                success: function (response) {
-                    if (response.nextStepUrl) {
-                        window.location.href = response.nextStepUrl;
-                        return;
-                    }
-
-                    if (!response.action) {
-                        try {
-                            const checkoutUrlObject = new URL(checkoutUrl.value);
-                            window.location.href = checkoutUrlObject.href;
-                        } catch (err) {
-                            console.error('Invalid URL, redirection aborted.', err);
-                        }
-                        return;
-                    }
-
-                    reference = response.reference;
-                    paymentData = null;
-                    if (response.action.paymentData) {
-                        paymentData = response.action.paymentData;
-                    }
-
-                    checkoutController.handleAction(response.action);
-                },
-                error: function () {
-                    try {
-                        const checkoutUrlObject = new URL(checkoutUrl.value);
-                        window.location.href = checkoutUrlObject.href;
-                    } catch (err) {
-                        console.error('Invalid URL, redirection aborted.', err);
-                    }
-                }
-            });
+        $.ajax({
+            method: 'POST',
+            dataType: 'json',
+            url: paymentUrl.value + '?isXHR=1',
+            data: {},
+            success: handlePaymentResponse,
+            error: redirectToCheckout
         });
+    }
+
+    function handlePaymentResponse(response) {
+        if (response.nextStepUrl) {
+            window.location.href = response.nextStepUrl;
+
+            return;
+        }
+
+        if (!response.action) {
+            redirectToCheckout();
+
+            return;
+        }
+
+        reference = response.reference;
+        paymentData = response.action.paymentData ? response.action.paymentData : null;
+
+        checkoutController.handleAction(response.action);
+    }
+
+    function redirectToCheckout() {
+        try {
+            const checkoutUrlObject = new URL(checkoutUrl.value);
+            window.location.href = checkoutUrlObject.href;
+        } catch (err) {
+            console.error('Invalid URL, redirection aborted.', err);
+        }
     }
 
     function isPaymentStepCurrent() {
