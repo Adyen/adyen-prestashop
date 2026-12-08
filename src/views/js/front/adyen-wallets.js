@@ -1,4 +1,14 @@
 $(document).ready(function () {
+    // Wallet components send the payment over XHR, so a checkout script that submits the
+    // selected payment option form must not post a wallet form without the component state data.
+    $(document).on(
+        'submit',
+        'form.adyen-form-applepay, form.adyen-form-googlepay, form.adyen-form-paywithgoogle, form.adyen-form-paypal',
+        function (event) {
+            event.preventDefault();
+        }
+    );
+
     if (!isPaymentStepCurrent()) {
         return;
     }
@@ -20,10 +30,6 @@ $(document).ready(function () {
     let token = document.getElementsByClassName('adyen-token')[0].value;
     let saveStateDataUrl = document.getElementsByClassName('adyen-state-data-url')[0].value;
     let getStateDataUrl = document.getElementsByClassName('adyen-get-state-data-url')[0].value;
-
-    function preventSubmit(event) {
-        event.preventDefault(); // Prevents the form from being submitted for ApplePay button
-    }
 
     checkBox.change(function (event) {
         let selectedPayment = $('input[name="payment-option"]:checked');
@@ -85,8 +91,18 @@ $(document).ready(function () {
         replacePlaceOrderButton(type, event);
     }
 
-    function replaceAdyenButton() {
+    // Some one-page checkouts render their own pay button outside #payment-confirmation.
+    function getPlaceOrderButton() {
         let orderBtn = $("#payment-confirmation button[type=submit]");
+        if (orderBtn.length) {
+            return orderBtn;
+        }
+
+        return $('#checkout-payment-confirmation button[name="paymentConfirmation"]');
+    }
+
+    function replaceAdyenButton() {
+        let orderBtn = getPlaceOrderButton();
         orderBtn.show();
 
         let adyenSubmitButton = $("[data-adyen-submit-button]");
@@ -94,7 +110,7 @@ $(document).ready(function () {
     }
 
     function replacePlaceOrderButton(type, event) {
-        let orderBtn = $("#payment-confirmation button[type=submit]");
+        let orderBtn = getPlaceOrderButton();
 
         orderBtn.parent().append(
             $('<div />')
