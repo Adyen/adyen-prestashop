@@ -591,7 +591,10 @@ class AdyenOfficial extends PaymentModule
 
         $currency = new Currency($cart->id_currency);
         $locale = $this->getContext()->getCurrentLocale();
-        $orderTotal = $cart->getOrderTotal();
+        // The One Page Checkout button shows the cart total on the same tax basis the customer group
+        // is displayed in (CartLazyArray::getTotals uses TaxConfiguration::includeTaxes). The base
+        // must match it, so the surcharge is shown for a group that is displayed without tax too.
+        $orderTotal = $cart->getOrderTotal((new TaxConfiguration())->includeTaxes());
 
         return [
             'surchargeTotal' => $locale->formatPrice($orderTotal + $surcharge, $currency->iso_code),

@@ -32,6 +32,6 @@
             <input type="hidden" class="adyen-surcharge-base" value="{$surchargeBase|escape:'html':'UTF-8'}">
         {/if}
         <input type="hidden" class="adyen-opc-save-error"
-               value="{l s='Your checkout details could not be saved. Please refresh the page and try again.' mod='adyenofficial'}">
+               value="{l s='The payment was not completed because your checkout details could not be saved. Please check them and try again.' mod='adyenofficial'}">
     </form>
 </div>

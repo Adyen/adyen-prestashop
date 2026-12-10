@@ -10,8 +10,10 @@ $(document).ready(function () {
     let placeOrder = onePageCheckout ? $('#opc-pay-button') : $(divPlaceOrder).find('[type=submit]');
     // The Place order button state OPC set last, before any change made here; null until known.
     let opcPayButtonEnabled = null;
-    // The button amount OPC rendered and the amount written here, to tell OPC rewrites apart.
-    let payAmountTexts = null;
+    // The Place order button amount OPC wrote last, and the observer of OPC's writes to it.
+    let opcPayAmount = null;
+    let observedPayAmount = null;
+    let payAmountObserver = null;
     let formConditions = null;
     let checkBox = $();
     let checkoutController = null;
@@ -26,6 +28,8 @@ $(document).ready(function () {
     let minorTotalDiscount = 0;
     let remainingAmount = -1;
     let initialized = false;
+    // Counts the list renders, so a gift card answer of an older render is not shown again.
+    let giftCardRender = 0;
 
     if (onePageCheckout) {
         prestashop.on('opcPaymentMethodsUpdated', init);
@@ -36,7 +40,6 @@ $(document).ready(function () {
             disableForInvalidComponent();
         });
         prestashop.on('opcPaymentMethodsRefreshed', applyOpcSurcharge);
-        observeOpcSurchargeTargets();
     }
 
     init();
@@ -129,12 +132,18 @@ $(document).ready(function () {
             sessionStorage.setItem('remainingAmount', remainingAmount);
         }
 
+        let render = ++giftCardRender;
+
         checkoutController.getGiftCardStateData().then(responses => {
+            if (render !== giftCardRender) {
+                return;
+            }
+
             let originalPaymentId = paymentId;
             if (responses.giftCardsData !== undefined) {
                 for (let response of responses.giftCardsData) {
                     paymentId = response.paymentId;
-                    renderGiftCardDetails(response, response.cardValue, response);
+                    renderGiftCardDetails(response, response.cardValue, response, true);
                 }
             }
 
@@ -295,8 +304,14 @@ $(document).ready(function () {
             return;
         }
 
+        observePayAmount(payAmount);
+
+        // OPC may have written the amount in this same task, before its records reached the observer.
+        if (payAmountObserver && payAmountObserver.takeRecords().length) {
+            opcPayAmount = payAmount.textContent;
+        }
+
         let surcharge = getSelectedSurcharge();
-        let opcPayAmount = readOpcPayAmount(payAmount);
 
         // The surcharge total was calculated on the cart total of the last payment list render.
         // When OPC shows another total, the list has not caught up yet and OPC's amount stays.
@@ -304,7 +319,16 @@ $(document).ready(function () {
             surcharge = null;
         }
 
-        writePayAmount(payAmount, surcharge ? surcharge.total : opcPayAmount);
+        let text = surcharge ? surcharge.total : opcPayAmount;
+
+        if (payAmount.textContent !== text) {
+            payAmount.textContent = text;
+        }
+
+        // Only OPC's writes reach the observer, also when OPC writes the text shown here.
+        if (payAmountObserver) {
+            payAmountObserver.takeRecords();
+        }
     }
 
     function digitsOf(text) {
@@ -331,40 +355,30 @@ $(document).ready(function () {
         };
     }
 
-    // Returns the amount OPC rendered last, remembering it when OPC has rewritten the element.
-    function readOpcPayAmount(element) {
-        if (!payAmountTexts || element.textContent !== payAmountTexts.applied) {
-            payAmountTexts = {original: element.textContent, applied: element.textContent};
-        }
-
-        return payAmountTexts.original;
-    }
-
-    function writePayAmount(element, text) {
-        if (element.textContent !== text) {
-            element.textContent = text;
-        }
-
-        payAmountTexts.applied = text;
-    }
-
-    // OPC rewrites the button amount on cart updates, so the surcharge is applied again after each
-    // of them. Writes happen only when the text differs, so the observer does not trigger itself.
-    function observeOpcSurchargeTargets() {
-        let root = document.querySelector('.one-page-checkout');
-
-        if (!root || typeof MutationObserver === 'undefined') {
+    // OPC writes the cart total into the amount element on every cart update, so the surcharge is
+    // applied again after each write.
+    function observePayAmount(payAmount) {
+        if (observedPayAmount === payAmount) {
             return;
         }
 
-        // The Place order button is in the checkout footer, outside .one-page-checkout.
-        let payAmount = document.getElementById('opc-pay-amount');
-
-        while (payAmount && root.parentElement && !root.contains(payAmount)) {
-            root = root.parentElement;
+        if (payAmountObserver) {
+            payAmountObserver.disconnect();
         }
 
-        new MutationObserver(applyOpcSurcharge).observe(root, {childList: true, subtree: true, characterData: true});
+        opcPayAmount = payAmount.textContent;
+        observedPayAmount = payAmount;
+        payAmountObserver = null;
+
+        if (typeof MutationObserver === 'undefined') {
+            return;
+        }
+
+        payAmountObserver = new MutationObserver(function () {
+            opcPayAmount = payAmount.textContent;
+            applyOpcSurcharge();
+        });
+        payAmountObserver.observe(payAmount, {childList: true, subtree: true, characterData: true});
     }
 
     function getCheckoutController(checkoutConfigUrl) {
@@ -628,7 +642,7 @@ $(document).ready(function () {
         cartSummary.insertBefore(adyenSummary, totalDiv);
     }
 
-    function renderGiftCardDetails(response, cardValue, savedData) {
+    function renderGiftCardDetails(response, cardValue, savedData, restored) {
         let paymentForm = $("#pay-with-" + paymentId + "-form");
         let paymentMethod = $("#" + paymentId + "-container")[0];
         let configUrl = paymentForm.find(".adyen-config-url").val();
@@ -669,7 +683,17 @@ $(document).ready(function () {
         paymentMethod.append(cardInfo);
 
         renderCartSummary(response.currency);
-        checkoutController.unmount();
+
+        // OPC renders the list again on every address or carrier change and restores the selected
+        // option, whose component is already mounted and stays.
+        let selectedOption = $('input[name="payment-option"]:checked')[0];
+        // A gift card that pays the whole order disables every option, so no component stays.
+        let keepSelectedComponent = restored && remainingAmount !== 0
+            && selectedOption && selectedOption.id !== paymentId;
+
+        if (!keepSelectedComponent) {
+            checkoutController.unmount();
+        }
 
         if (remainingAmount === 0) {
             let completelyElements = document.getElementsByClassName('adyen-message');
@@ -699,7 +723,9 @@ $(document).ready(function () {
             return;
         }
 
-        mountComponent(paymentForm);
+        if (!keepSelectedComponent) {
+            mountComponent(paymentForm);
+        }
     }
 
     function isOnePageCheckout() {

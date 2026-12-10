@@ -130,6 +130,8 @@
         config.onPayButtonClick = config.onPayButtonClick || function (resolve, reject) {
             resolve();
         };
+        config.onPaymentCancelled = config.onPaymentCancelled || function () {
+        };
         config.onClickToPay = config.onClickToPay || function () {
         };
         config.balanceCheck = config.balanceCheck || function (resolve, reject, data) {
@@ -213,7 +215,9 @@
                 blockPayPalPayLaterButton: true,
                 onClick: (source, event, self) => {
                     return handleOnClick(event.resolve, event.reject);
-                }
+                },
+                onCancel: () => config.onPaymentCancelled(),
+                onError: () => config.onPaymentCancelled()
             },
             "giftcard": {
                 type: 'giftcard',

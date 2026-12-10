@@ -18,6 +18,12 @@ $(document).ready(function () {
         formConditions = null,
         checkBox = $(),
         paymentStarted = false,
+        // With a gift card every payment request authorizes the gift card again, so after a payment
+        // request the wallets stay locked while the gift card is applied.
+        paymentLocked = false,
+        paymentRequestSent = false,
+        paymentRequestPending = false,
+        cancelledDuringRequest = false,
         paymentRoot = document,
         initialized = false,
         initPending = false;
@@ -177,6 +183,7 @@ $(document).ready(function () {
             "onStateChange": submitOrder,
             "onAdditionalDetails": onAdditionalDetails,
             "onPayButtonClick": onPayButtonClick,
+            "onPaymentCancelled": onPaymentCancelled,
             "saveStateDataUrl": saveStateDataUrl + '?token=' + token,
             "getStateDataUrl": getStateDataUrl + '?token=' + token
         });
@@ -226,7 +233,7 @@ $(document).ready(function () {
             checked = false;
         }
 
-        return checked ? resolve() : reject();
+        return checked && !isPaymentLocked() ? resolve() : reject();
     }
 
     // OPC grays out its own button only for the terms and refreshing sections; the full validity,
@@ -247,34 +254,72 @@ $(document).ready(function () {
     }
 
     // Wallets send the payment themselves, so OPC requires its checkout data to be saved first.
-    // The returned Promise of submitBeforePayment() also resolves when saving fails, and the
-    // failure is reported only through the handleError event.
+    // submitBeforePayment() resolves on every outcome and OPC emits no event when the save succeeds:
+    // field errors, validation alerts, a reload, a submit already in flight and unmet preconditions
+    // all end without the handleError event. The save counts only when the OPC submit request
+    // answered with success.
     function saveOnePageCheckoutData() {
         if (!onePageCheckout) {
             return Promise.resolve();
         }
 
         let opc = window.ps_onepagecheckout;
+        let submitUrl = opc && opc.urls ? opc.urls.opcSubmit : '';
 
-        // submitBeforePayment() returns without saving and without an error event when the
-        // checkout is not valid, so the validity is checked again after the wallet authorization.
-        if (!isOnePageCheckoutValid()) {
+        // submitBeforePayment() returns without saving when the checkout is not valid, so the
+        // validity is checked again after the wallet authorization.
+        if (!isOnePageCheckoutValid()
+            || !submitUrl
+            || typeof opc.submitBeforePayment !== 'function'
+            || typeof window.fetch !== 'function') {
             return Promise.reject();
         }
 
-        if (!opc || typeof opc.submitBeforePayment !== 'function') {
-            showPaymentError();
+        let saved = false;
+        let fetch = window.fetch;
 
-            return Promise.reject();
-        }
+        window.fetch = function (resource) {
+            let request = fetch.apply(this, arguments);
+
+            if (absoluteUrl(resource && resource.url ? resource.url : resource) !== absoluteUrl(submitUrl)) {
+                return request;
+            }
+
+            // OPC reads the response only after the result is recorded here.
+            return request.then(function (response) {
+                return response.clone().json().then(function (body) {
+                    saved = !!body && body.success === true;
+
+                    return response;
+                }, function () {
+                    return response;
+                });
+            });
+        };
 
         opcSubmitFailed = false;
 
-        return Promise.resolve(opc.submitBeforePayment()).then(function () {
-            if (opcSubmitFailed) {
+        return new Promise(function (resolve) {
+            resolve(opc.submitBeforePayment());
+        }).then(function () {
+            window.fetch = fetch;
+
+            if (!saved || opcSubmitFailed) {
                 return Promise.reject();
             }
+        }, function () {
+            window.fetch = fetch;
+
+            return Promise.reject();
         });
+    }
+
+    function absoluteUrl(url) {
+        try {
+            return new URL(String(url), window.location.href).href;
+        } catch (err) {
+            return String(url);
+        }
     }
 
     function showPaymentError() {
@@ -333,7 +378,7 @@ $(document).ready(function () {
 
     function submitOrder() {
         checkoutController.getPaymentMethodStateData().then(state => {
-            if (state.length === 0 || state.stateData.length === 0 || paymentStarted) {
+            if (state.length === 0 || state.stateData.length === 0 || paymentStarted || isPaymentLocked()) {
                 return;
             }
             
@@ -355,24 +400,88 @@ $(document).ready(function () {
                 }
             }
 
+            // Apple Pay has no click callback, so for it the checkout is first checked here, after
+            // the shopper authorized the payment. The shopper is told and can pay again.
             saveOnePageCheckoutData().then(sendPayment, function () {
-                paymentStarted = false;
+                showPaymentError();
+                discardWalletStateData().then(function () {
+                    paymentStarted = false;
 
-                if (initPending) {
-                    initPending = false;
-                    init();
-                }
+                    if (initPending) {
+                        initPending = false;
+                        init();
+                    } else {
+                        remountSelectedWallet();
+                    }
+                });
             });
         });
     }
 
+    // The approved wallet data stays in the session until a payment request uses it, and mounting a
+    // wallet button reads it and starts the payment, so the data of a payment that was not sent is
+    // removed before the button is mounted again.
+    function discardWalletStateData() {
+        return fetch(saveStateDataUrl + '?token=' + token, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({stateData: 'null'})
+        }).catch(function () {
+        });
+    }
+
+    function isGiftCardApplied() {
+        return Array.from(document.getElementsByClassName('adyen-giftcard-state-data'))
+            .some(element => element.value !== '');
+    }
+
+    // A removed gift card ends the lock; a gift card added later was not authorized yet.
+    function isPaymentLocked() {
+        paymentLocked = paymentLocked && isGiftCardApplied();
+
+        return paymentLocked;
+    }
+
+    // The shopper closed the PayPal window or PayPal failed. A cancel during the payment request is
+    // handled when its response arrives, because the response would otherwise start the action.
+    function onPaymentCancelled() {
+        if (paymentRequestPending) {
+            cancelledDuringRequest = true;
+
+            return;
+        }
+
+        releasePayment();
+    }
+
+    // A list render that waited for the payment runs now, and the payment can be started again
+    // unless a request was sent with a gift card applied.
+    function releasePayment() {
+        paymentLocked = paymentLocked || (paymentRequestSent && isGiftCardApplied());
+        paymentRequestSent = false;
+        paymentStarted = false;
+
+        if (initPending) {
+            initPending = false;
+            init();
+        }
+    }
+
     function sendPayment() {
+        paymentRequestSent = true;
+        paymentRequestPending = true;
+        cancelledDuringRequest = false;
+
         $.ajax({
             method: 'POST',
             dataType: 'json',
             url: paymentUrl.value + '?isXHR=1',
             data: {},
             success: function (response) {
+                paymentRequestPending = false;
+
                 if (response.nextStepUrl) {
                     window.location.href = response.nextStepUrl;
                     return;
@@ -385,6 +494,12 @@ $(document).ready(function () {
                     } catch (err) {
                         console.error('Invalid URL, redirection aborted.', err);
                     }
+                    return;
+                }
+
+                if (cancelledDuringRequest) {
+                    releasePayment();
+
                     return;
                 }
 
