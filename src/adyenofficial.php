@@ -12,6 +12,10 @@ require_once rtrim(_PS_MODULE_DIR_, '/') . '/adyenofficial/vendor/autoload.php';
  */
 class AdyenOfficial extends PaymentModule
 {
+    // PrestaShop 1.7.5 parses this file with a PHP 7.0 parser before it loads the module, so methods
+    // here declare no nullable return types, and log severities are numbers because the
+    // PrestaShopLogger::LOG_SEVERITY_LEVEL_* constants exist only from PrestaShop 1.7.8.
+
     /**
      * @var PrestaShop\ModuleLibServiceContainer\DependencyInjection\ServiceContainer|null
      */
@@ -51,7 +55,7 @@ class AdyenOfficial extends PaymentModule
      *
      * @return object|null
      */
-    public function getService(string $serviceName): ?object
+    public function getService(string $serviceName)
     {
         if ($this->serviceContainer === null) {
             $this->serviceContainer = new PrestaShop\ModuleLibServiceContainer\DependencyInjection\ServiceContainer(
@@ -84,7 +88,7 @@ class AdyenOfficial extends PaymentModule
      *
      * @return Context|null
      */
-    public function getContext(): ?Context
+    public function getContext()
     {
         return $this->context;
     }
@@ -133,7 +137,7 @@ class AdyenOfficial extends PaymentModule
             $this->_errors[] = $e->getMessage();
             PrestaShopLogger::addLog(
                 'Adyen plugin uninstallation failed. Error: ' . $e->getMessage() . ' . Trace: ' . $e->getTraceAsString(),
-                PrestaShopLogger::LOG_SEVERITY_LEVEL_ERROR
+                3
             );
 
             return false;
