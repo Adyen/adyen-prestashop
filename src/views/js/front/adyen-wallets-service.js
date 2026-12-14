@@ -435,6 +435,8 @@ var AdyenWallets = window.AdyenWallets || {};
                         window.location.reload();
                     }
                 });
+            }, () => {
+                reject(window.ApplePaySession.STATUS_FAILURE);
             });
         }
 

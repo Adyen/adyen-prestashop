@@ -272,7 +272,7 @@ $(document).ready(function () {
             || !submitUrl
             || typeof opc.submitBeforePayment !== 'function'
             || typeof window.fetch !== 'function') {
-            return Promise.reject();
+            return Promise.reject(new Error('The One Page Checkout data cannot be saved.'));
         }
 
         let saved = false;
@@ -305,12 +305,12 @@ $(document).ready(function () {
             window.fetch = fetch;
 
             if (!saved || opcSubmitFailed) {
-                return Promise.reject();
+                return Promise.reject(new Error('The One Page Checkout data was not saved.'));
             }
         }, function () {
             window.fetch = fetch;
 
-            return Promise.reject();
+            return Promise.reject(new Error('The One Page Checkout data was not saved.'));
         });
     }
 
@@ -378,17 +378,19 @@ $(document).ready(function () {
         // the shopper authorized the payment. The shopper is told and can pay again.
         saveOnePageCheckoutData().then(sendPayment, function () {
             showPaymentError();
-            discardWalletStateData().then(function () {
-                paymentStarted = false;
-
-                if (initPending) {
-                    initPending = false;
-                    init();
-                } else {
-                    remountSelectedWallet();
-                }
-            });
+            discardWalletStateData().then(releaseUnsentPayment, releaseUnsentPayment);
         });
+    }
+
+    function releaseUnsentPayment() {
+        paymentStarted = false;
+
+        if (initPending) {
+            initPending = false;
+            init();
+        } else {
+            remountSelectedWallet();
+        }
     }
 
     // The approved wallet data stays in the session until a payment request uses it, and mounting a
