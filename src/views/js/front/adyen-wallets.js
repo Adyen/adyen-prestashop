@@ -180,7 +180,7 @@ $(document).ready(function () {
             "checkoutConfigUrl": checkoutConfigUrl.value + '?discountAmount=' + sessionStorage.getItem('totalDiscount'),
             "showPayButton": true,
             "sessionStorage": sessionStorage,
-            "onStateChange": submitOrder,
+            "onSubmit": submitOrder,
             "onAdditionalDetails": onAdditionalDetails,
             "onPayButtonClick": onPayButtonClick,
             "onPaymentCancelled": onPaymentCancelled,
@@ -351,69 +351,42 @@ $(document).ready(function () {
             success: function (response) {
                 window.location.href = response.nextStepUrl;
             },
-            error: function () {
-                try {
-                    const checkoutUrlObject = new URL(checkoutUrl.value);
-                    window.location.href = checkoutUrlObject.href;
-                } catch (err) {
-                    console.error('Invalid URL, redirection aborted.', err);
-                }
-            }
+            error: redirectToCheckout
         });
     }
 
-    function isSameWalletType(savedType, selectedType) {
-        if (!savedType || !selectedType) {
-            return false;
+    function submitOrder(submittedStateData) {
+        if (!submittedStateData || paymentStarted || isPaymentLocked()) {
+            checkoutController.setStatusReady();
+
+            return;
         }
 
-        if (savedType === selectedType) {
-            return true;
+        let savedType = submittedStateData.paymentMethod ? submittedStateData.paymentMethod.type : '';
+        let matchesSelectedWallet = type
+            ? AdyenComponents.CheckoutController.isSamePaymentMethodType(savedType, type)
+            : submitButtonReplacingComponents.includes(savedType);
+        if (!matchesSelectedWallet) {
+            checkoutController.setStatusReady();
+
+            return;
         }
 
-        let googlePayAliases = ['googlepay', 'paywithgoogle'];
+        paymentStarted = true;
 
-        return googlePayAliases.includes(savedType) && googlePayAliases.includes(selectedType);
-    }
+        // Apple Pay has no click callback, so for it the checkout is first checked here, after
+        // the shopper authorized the payment. The shopper is told and can pay again.
+        saveOnePageCheckoutData().then(sendPayment, function () {
+            showPaymentError();
+            discardWalletStateData().then(function () {
+                paymentStarted = false;
 
-    function submitOrder() {
-        checkoutController.getPaymentMethodStateData().then(state => {
-            if (state.length === 0 || state.stateData.length === 0 || paymentStarted || isPaymentLocked()) {
-                return;
-            }
-            
-            let savedType = state.stateData.paymentMethod ? state.stateData.paymentMethod.type : '';
-            let matchesSelectedWallet = type
-                ? isSameWalletType(savedType, type)
-                : submitButtonReplacingComponents.includes(savedType);
-            if (!matchesSelectedWallet) {
-                return;
-            }
-
-            paymentStarted = true;
-            let cardsData = document.getElementsByClassName('adyen-giftcard-state-data');
-            let stateData = '';
-
-            for (let element of cardsData) {
-                if (element.value !== '') {
-                    stateData += element.value + ',';
+                if (initPending) {
+                    initPending = false;
+                    init();
+                } else {
+                    remountSelectedWallet();
                 }
-            }
-
-            // Apple Pay has no click callback, so for it the checkout is first checked here, after
-            // the shopper authorized the payment. The shopper is told and can pay again.
-            saveOnePageCheckoutData().then(sendPayment, function () {
-                showPaymentError();
-                discardWalletStateData().then(function () {
-                    paymentStarted = false;
-
-                    if (initPending) {
-                        initPending = false;
-                        init();
-                    } else {
-                        remountSelectedWallet();
-                    }
-                });
             });
         });
     }
@@ -481,45 +454,44 @@ $(document).ready(function () {
             data: {},
             success: function (response) {
                 paymentRequestPending = false;
-
-                if (response.nextStepUrl) {
-                    window.location.href = response.nextStepUrl;
-                    return;
-                }
-
-                if (!response.action) {
-                    try {
-                        const checkoutUrlObject = new URL(checkoutUrl.value);
-                        window.location.href = checkoutUrlObject.href;
-                    } catch (err) {
-                        console.error('Invalid URL, redirection aborted.', err);
-                    }
-                    return;
-                }
-
-                if (cancelledDuringRequest) {
-                    releasePayment();
-
-                    return;
-                }
-
-                reference = response.reference;
-                paymentData = null;
-                if (response.action.paymentData) {
-                    paymentData = response.action.paymentData;
-                }
-
-                checkoutController.handleAction(response.action);
+                handlePaymentResponse(response);
             },
-            error: function () {
-                try {
-                    const checkoutUrlObject = new URL(checkoutUrl.value);
-                    window.location.href = checkoutUrlObject.href;
-                } catch (err) {
-                    console.error('Invalid URL, redirection aborted.', err);
-                }
-            }
+            error: redirectToCheckout
         });
+    }
+
+    function handlePaymentResponse(response) {
+        if (response.nextStepUrl) {
+            window.location.href = response.nextStepUrl;
+
+            return;
+        }
+
+        if (!response.action) {
+            redirectToCheckout();
+
+            return;
+        }
+
+        if (cancelledDuringRequest) {
+            releasePayment();
+
+            return;
+        }
+
+        reference = response.reference;
+        paymentData = response.action.paymentData ? response.action.paymentData : null;
+
+        checkoutController.handleAction(response.action);
+    }
+
+    function redirectToCheckout() {
+        try {
+            const checkoutUrlObject = new URL(checkoutUrl.value);
+            window.location.href = checkoutUrlObject.href;
+        } catch (err) {
+            console.error('Invalid URL, redirection aborted.', err);
+        }
     }
 
     function isOnePageCheckout() {

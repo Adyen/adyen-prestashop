@@ -22,55 +22,55 @@
                     {if $transactionHistory.originalReference}
                         <tr>
                             <td>
-                                {html_entity_decode($transactionHistory.transactionDate|escape:'html':'UTF-8')}
+                                {$transactionHistory.transactionDate|escape:'html':'UTF-8'}
                             </td>
                             <td>
-                                <a href="{html_entity_decode($transactionHistory.adyenLink|escape:'html':'UTF-8')}"
+                                <a href="{$transactionHistory.adyenLink|escape:'html':'UTF-8'}"
                                    target="_blank">
-                                    {html_entity_decode($transactionHistory.originalReference|escape:'html':'UTF-8')}
+                                    {$transactionHistory.originalReference|escape:'html':'UTF-8'}
                                 </a>
                             </td>
                             <td>
                                 {if $transactionHistory.methodLogo}
-                                    <img src="{html_entity_decode($transactionHistory.methodLogo|escape:'html':'UTF-8')} "
+                                    <img src="{$transactionHistory.methodLogo|escape:'html':'UTF-8'} "
                                          alt=""
                                          style="width: 77px;  height: 55px;">
-                                    {html_entity_decode($transactionHistory.paymentMethod|escape:'html':'UTF-8')}
+                                    {$transactionHistory.paymentMethod|escape:'html':'UTF-8'}
                                 {/if}
                             </td>
-                            <td>{html_entity_decode($transactionHistory.status|escape:'html':'UTF-8')} </td>
+                            <td>{$transactionHistory.status|escape:'html':'UTF-8'} </td>
                             <td>
-                                {html_entity_decode($transactionHistory.orderAmount|escape:'html':'UTF-8')}
-                                {html_entity_decode($transactionHistory.currencyISO|escape:'html':'UTF-8')}
+                                {$transactionHistory.orderAmount|escape:'html':'UTF-8'}
+                                {$transactionHistory.currencyISO|escape:'html':'UTF-8'}
                             </td>
                             <td>
                                 <input type="hidden" name="adyen-refund-supported"
-                                       value="{html_entity_decode($transactionHistory.refundSupported|escape:'html':'UTF-8')}">
-                                {html_entity_decode($transactionHistory.refundedAmount|escape:'html':'UTF-8')}
-                                {html_entity_decode($transactionHistory.currencyISO|escape:'html':'UTF-8')}
+                                       value="{$transactionHistory.refundSupported|escape:'html':'UTF-8'}">
+                                {$transactionHistory.refundedAmount|escape:'html':'UTF-8'}
+                                {$transactionHistory.currencyISO|escape:'html':'UTF-8'}
                             </td>
                             <td>
-                                {html_entity_decode($transactionHistory.authorizationAdjustmentAmount|escape:'html':'UTF-8')}
-                                {html_entity_decode($transactionHistory.currencyISO|escape:'html':'UTF-8')}
+                                {$transactionHistory.authorizationAdjustmentAmount|escape:'html':'UTF-8'}
+                                {$transactionHistory.currencyISO|escape:'html':'UTF-8'}
                             </td>
                             {if $transactionHistory.captureAvailable && $transactionHistory.capturableAmount > 0}
                                 <td>
                                     <div style="display:flex">
                                         {if $transactionHistory.partialCapture}
                                             <input type="text" name="adyen-capture-amount" class="form-control mt-2"
-                                                   value="{html_entity_decode($transactionHistory.capturableAmount|escape:'html':'UTF-8')}">
+                                                   value="{$transactionHistory.capturableAmount|escape:'html':'UTF-8'}">
                                             <div class="input-group-append mr-2 mt-2">
-                                                <div class="input-group-text">{html_entity_decode($transactionHistory.currency|escape:'html':'UTF-8')}</div>
+                                                <div class="input-group-text">{$transactionHistory.currency|escape:'html':'UTF-8'}</div>
                                             </div>
                                         {/if}
                                         <input type="hidden" name="adyen-psp-reference"
-                                               value="{html_entity_decode($transactionHistory.originalReference|escape:'html':'UTF-8')}">
+                                               value="{$transactionHistory.originalReference|escape:'html':'UTF-8'}">
                                         <input type="hidden" name="adyen-capture-url"
-                                               value="{html_entity_decode($transactionHistory.captureURL|escape:'html':'UTF-8')}">
+                                               value="{$transactionHistory.captureURL|escape:'html':'UTF-8'}">
                                         <input type="hidden" name="adyen-capturable-amount"
-                                               value="{html_entity_decode($transactionHistory.capturableAmount|escape:'html':'UTF-8')}">
+                                               value="{$transactionHistory.capturableAmount|escape:'html':'UTF-8'}">
                                         <input type="hidden" name="adyen-orderId"
-                                               value="{html_entity_decode($transactionHistory.orderId|escape:'html':'UTF-8')}">
+                                               value="{$transactionHistory.orderId|escape:'html':'UTF-8'}">
                                         <button class="btn btn-outline-secondary mr-2 mt-2" type="button"
                                                 name="adyen-capture-button">
                                             {l s='Capture' mod='adyenofficial'}</button>
@@ -91,20 +91,20 @@
         <div class="row col-md-6">
             <div><p class="text-muted">
                     <i class="material-icons">date_range</i>
-                    {html_entity_decode($statusDate|escape:'html':'UTF-8')}
+                    {$statusDate|escape:'html':'UTF-8'}
                     -</p>
             </div>
-            <div class="col-sm-2"><strong> {html_entity_decode($status|escape:'html':'UTF-8')} </strong>
+            <div class="col-sm-2"><strong> {$status|escape:'html':'UTF-8'} </strong>
             </div>
         </div>
         <p class="mb-1">
             <strong>{l s='Merchant ID' mod='adyenofficial'} </strong>
         </p>
-        <p>{html_entity_decode($merchantID|escape:'html':'UTF-8')} </p>
+        <p>{$merchantID|escape:'html':'UTF-8'} </p>
         <p class="mb-1">
             <strong>{l s='Risk score' mod='adyenofficial'} </strong>
         </p>
-        <p>{html_entity_decode($riskScore|escape:'html':'UTF-8')} </p>
+        <p>{$riskScore|escape:'html':'UTF-8'} </p>
         {if $displayAdjustmentButton && $authorizationAdjustmentDate}
             <p class="mb-1">
                 <strong>{l s='Authorization adjustment date' mod='adyenofficial'} </strong>
@@ -112,7 +112,7 @@
             <div class="row col-md-6">
                 <div><p class="text-muted">
                         <i class="material-icons">date_range</i>
-                        {html_entity_decode($authorizationAdjustmentDate|escape:'html':'UTF-8')}
+                        {$authorizationAdjustmentDate|escape:'html':'UTF-8'}
                     </p>
                 </div>
             </div>
@@ -125,9 +125,9 @@
                         <div class="input-group">
                             <div>
                                 <input type="hidden" name="adyen-orderId"
-                                       value="{html_entity_decode($orderId|escape:'html':'UTF-8')}">
+                                       value="{$orderId|escape:'html':'UTF-8'}">
                                 <input type="hidden" name="adyen-extend-authorization-url"
-                                       value="{html_entity_decode($extendAuthorizationURL|escape:'html':'UTF-8')}">
+                                       value="{$extendAuthorizationURL|escape:'html':'UTF-8'}">
                                 <button class="btn btn-outline-secondary mr-2 mt-2" type="button"
                                         id="adyen-extend-authorization-button">
                                     <i class="material-icons">add_circle</i>
@@ -142,11 +142,11 @@
         {if $shouldDisplayPaymentLink && !$adyenPaymentLink}
             <div class="form-group">
                 <input type="hidden" name="adyen-payment-link-amount"
-                       value="{html_entity_decode($capturableAmount|escape:'html':'UTF-8')}">
+                       value="{$capturableAmount|escape:'html':'UTF-8'}">
                 <input type="hidden" name="adyen-orderId"
-                       value="{html_entity_decode($orderId|escape:'html':'UTF-8')}">
+                       value="{$orderId|escape:'html':'UTF-8'}">
                 <input type="hidden" name="adyen-generate-payment-link-url"
-                       value="{html_entity_decode($adyenGeneratePaymentLink|escape:'html':'UTF-8')}">
+                       value="{$adyenGeneratePaymentLink|escape:'html':'UTF-8'}">
                 <button class="btn btn-primary" type="button" id="adyen-generate-payment-link-button"><i
                             class="material-icons">link</i>
                     {l s='Generate a payment link' mod='adyenofficial'}</button>
@@ -193,11 +193,11 @@
         {if $shouldDisplayPaymentLinkForNonAdyenOrder && !$adyenPaymentLink}
             <div class="form-group">
                 <input type="hidden" name="adyen-payment-link-amount"
-                       value="{html_entity_decode($capturableAmount|escape:'html':'UTF-8')}">
+                       value="{$capturableAmount|escape:'html':'UTF-8'}">
                 <input type="hidden" name="adyen-orderId"
-                       value="{html_entity_decode($orderId|escape:'html':'UTF-8')}">
+                       value="{$orderId|escape:'html':'UTF-8'}">
                 <input type="hidden" name="adyen-generate-payment-link-url"
-                       value="{html_entity_decode($adyenGeneratePaymentLink|escape:'html':'UTF-8')}">
+                       value="{$adyenGeneratePaymentLink|escape:'html':'UTF-8'}">
                 <button class="btn btn-primary" type="button" id="adyen-generate-payment-link-button"><i
                             class="material-icons">link</i>
                     {l s='Generate a payment link' mod='adyenofficial'}</button>
