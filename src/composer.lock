@@ -4,20 +4,20 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "590206a4c8cb49001a2a9e2e7c795a2f",
+    "content-hash": "c93553d50a47c5c0d4dad0b3a288f6f9",
     "packages": [
         {
             "name": "adyen/integration-core",
-            "version": "dev-feature/CR-SET-55",
+            "version": "2.1.22",
             "source": {
                 "type": "git",
                 "url": "git@github.com:Adyen/adyen-php-plugin-core.git",
-                "reference": "0999eadab48c4416e84bd24925e1e45a21b40057"
+                "reference": "39a2638c94364b4958f002b003ee92ca1a465951"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Adyen/adyen-php-plugin-core/zipball/0999eadab48c4416e84bd24925e1e45a21b40057",
-                "reference": "0999eadab48c4416e84bd24925e1e45a21b40057",
+                "url": "https://api.github.com/repos/Adyen/adyen-php-plugin-core/zipball/39a2638c94364b4958f002b003ee92ca1a465951",
+                "reference": "39a2638c94364b4958f002b003ee92ca1a465951",
                 "shasum": ""
             },
             "require": {
@@ -48,7 +48,7 @@
                 "proprietary"
             ],
             "description": "Core Adyen integration library",
-            "time": "2026-12-08T14:05:42+00:00"
+            "time": "2026-12-14T12:06:56+00:00"
         },
         {
             "name": "adyen/php-webhook-module",
@@ -1753,9 +1753,7 @@
     ],
     "aliases": [],
     "minimum-stability": "dev",
-    "stability-flags": {
-        "adyen/integration-core": 20
-    },
+    "stability-flags": {},
     "prefer-stable": true,
     "prefer-lowest": false,
     "platform": {
