@@ -62,11 +62,11 @@ $(document).ready(function () {
             let priceMeta = document.querySelector('meta[property="product:price:amount"]');
 
             return JSON.stringify({
-                'id_product': parseInt(idProductInput.value, 10) || 0,
-                'id_product_attribute': attrInput ? (parseInt(attrInput.value, 10) || 0) : 0,
-                'id_customization': customizationInput ? (parseInt(customizationInput.value, 10) || 0) : 0,
-                'quantity_wanted': qtyInput ? (parseInt(qtyInput.value, 10) || 1) : 1,
-                'price_amount': priceMeta ? (parseFloat(priceMeta.getAttribute('content')) || 0) : 0
+                'id_product': Number.parseInt(idProductInput.value, 10) || 0,
+                'id_product_attribute': attrInput ? (Number.parseInt(attrInput.value, 10) || 0) : 0,
+                'id_customization': customizationInput ? (Number.parseInt(customizationInput.value, 10) || 0) : 0,
+                'quantity_wanted': qtyInput ? (Number.parseInt(qtyInput.value, 10) || 1) : 1,
+                'price_amount': priceMeta ? (Number.parseFloat(priceMeta.getAttribute('content')) || 0) : 0
             });
         }
     }

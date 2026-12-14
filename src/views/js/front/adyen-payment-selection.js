@@ -122,11 +122,11 @@ $(document).ready(function () {
         disableForInvalidComponent();
         applyOpcSurcharge();
 
-        remainingAmount = sessionStorage.getItem('remainingAmount') ? parseFloat(sessionStorage.getItem('remainingAmount')) : -1;
-        totalDiscount = sessionStorage.getItem('totalDiscount') ? parseFloat(sessionStorage.getItem('totalDiscount')) : 0;
-        minorTotalDiscount = sessionStorage.getItem('minorTotalDiscount') ? parseInt(sessionStorage.getItem('minorTotalDiscount')) : 0;
+        remainingAmount = sessionStorage.getItem('remainingAmount') ? Number.parseFloat(sessionStorage.getItem('remainingAmount')) : -1;
+        totalDiscount = sessionStorage.getItem('totalDiscount') ? Number.parseFloat(sessionStorage.getItem('totalDiscount')) : 0;
+        minorTotalDiscount = sessionStorage.getItem('minorTotalDiscount') ? Number.parseInt(sessionStorage.getItem('minorTotalDiscount')) : 0;
         let orderTotalAmount = findInput('adyen-order-total-amount');
-        let orderTotalAmountValue = orderTotalAmount ? parseFloat(orderTotalAmount.value) : -1;
+        let orderTotalAmountValue = orderTotalAmount ? Number.parseFloat(orderTotalAmount.value) : -1;
         if (orderTotalAmountValue !== -1 && remainingAmount !== -1 && orderTotalAmountValue !== remainingAmount + totalDiscount) {
             remainingAmount = orderTotalAmountValue - totalDiscount;
             sessionStorage.setItem('remainingAmount', remainingAmount);
@@ -449,25 +449,25 @@ $(document).ready(function () {
                 delete response.response;
                 checkoutController.getGiftCardStateData().then(savedData => {
                     checkoutController.getPaymentMethodStateData().then(stateData => {
-                        let cardValue = parseFloat(response.majorValue);
+                        let cardValue = Number.parseFloat(response.majorValue);
 
                         if (remainingAmount === -1) {
                             remainingAmount = response.orderTotal;
                         }
 
                         if (response.resultCode === 'Success') {
-                            cardValue = parseFloat(remainingAmount).toFixed(2);
+                            cardValue = Number.parseFloat(remainingAmount).toFixed(2);
                             remainingAmount = 0;
                             totalDiscount = response.orderTotal;
                         } else {
                             remainingAmount -= response.majorValue;
-                            totalDiscount = parseFloat(totalDiscount) + parseFloat(response.majorValue);
+                            totalDiscount = Number.parseFloat(totalDiscount) + Number.parseFloat(response.majorValue);
                         }
 
-                        minorTotalDiscount = parseInt(minorTotalDiscount) + parseInt(response.minorValue);
+                        minorTotalDiscount = Number.parseInt(minorTotalDiscount) + Number.parseInt(response.minorValue);
 
                         let data = [];
-                        data['cardAmount'] = remainingAmount === 0 ? response.minorOrderTotal - minorTotalDiscount : parseInt(response.minorValue);
+                        data['cardAmount'] = remainingAmount === 0 ? response.minorOrderTotal - minorTotalDiscount : Number.parseInt(response.minorValue);
 
                         sessionStorage.setItem('remainingAmount', remainingAmount);
                         sessionStorage.setItem('totalDiscount', totalDiscount);
@@ -482,7 +482,7 @@ $(document).ready(function () {
                         stateData.stateData.currency = response.currency;
                         stateData.stateData.minorOrderTotal = response.minorOrderTotal;
                         stateData.stateData.paymentId = paymentId;
-                        stateData.stateData.cardAmount = parseInt(response.minorValue);
+                        stateData.stateData.cardAmount = Number.parseInt(response.minorValue);
                         stateData.stateData.cardValue = cardValue;
 
                         if (savedData.giftCardsData === undefined) {
@@ -516,9 +516,9 @@ $(document).ready(function () {
             adyenMessage.remove();
         }
 
-        totalDiscount = parseFloat(totalDiscount) - parseFloat(cardValue);
-        remainingAmount = parseFloat(remainingAmount) + parseFloat(cardValue);
-        minorTotalDiscount = parseInt(minorTotalDiscount) - parseInt(minorValue);
+        totalDiscount = Number.parseFloat(totalDiscount) - Number.parseFloat(cardValue);
+        remainingAmount = Number.parseFloat(remainingAmount) + Number.parseFloat(cardValue);
+        minorTotalDiscount = Number.parseInt(minorTotalDiscount) - Number.parseInt(minorValue);
 
         sessionStorage.setItem('remainingAmount', remainingAmount);
         sessionStorage.setItem('totalDiscount', totalDiscount);
@@ -676,8 +676,8 @@ $(document).ready(function () {
             .replace("{cardValue}", cardValue).replace("{currencyIso}", response.responseCurrency);
         cardInfo.appendChild(cardLabel);
         cardInfo.appendChild(removeLink);
-        cardInfo.setAttribute('adyen-card-value-minor', parseInt(response.minorValue));
-        cardInfo.setAttribute('adyen-card-value', parseFloat(cardValue));
+        cardInfo.setAttribute('adyen-card-value-minor', Number.parseInt(response.minorValue));
+        cardInfo.setAttribute('adyen-card-value', Number.parseFloat(cardValue));
         cardInfo.setAttribute('adyen-card-currency', response.currency);
 
         paymentMethod.append(cardInfo);

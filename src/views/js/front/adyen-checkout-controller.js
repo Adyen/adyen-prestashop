@@ -302,7 +302,7 @@
             // A component with its own submit handler saves its state data only on submit, so its changes do not
             // overwrite the state data that another component saved in the shared session.
             if (isStateValid && !config.onSubmit) {
-                saveStateData(state.data).then(response => {
+                void saveStateData(state.data).then(response => {
                     if (isStateValid && !clickToPayHandled && isClickToPayPaymentMethod(state.data.paymentMethod)) {
                         clickToPayHandled = true;
                         config.onClickToPay();
@@ -413,7 +413,7 @@
         const mount = (paymentType, mountElement, storedPaymentMethodId) => {
             isStateValid = true;
 
-            getCheckoutInstance().then((checkoutInstance) => {
+            void getCheckoutInstance().then((checkoutInstance) => {
                 unmount();
 
                 // Do not mount unavailable payment method

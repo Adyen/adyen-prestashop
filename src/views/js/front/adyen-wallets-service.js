@@ -124,11 +124,11 @@ var AdyenWallets = window.AdyenWallets || {};
                 let qtyInput = document.getElementById('quantity_wanted');
                 let priceMeta = document.querySelector('meta[property="product:price:amount"]');
 
-                let id_product = parseInt(idProductInput.value, 10) || 0;
-                let id_product_attribute = attrInput ? (parseInt(attrInput.value, 10) || 0) : 0;
-                let id_customization = customizationInput ? (parseInt(customizationInput.value, 10) || 0) : 0;
-                let quantity_wanted = qtyInput ? (parseInt(qtyInput.value, 10) || 1) : 1;
-                let price_amount = priceMeta ? (parseFloat(priceMeta.getAttribute('content')) || 0) : 0;
+                let id_product = Number.parseInt(idProductInput.value, 10) || 0;
+                let id_product_attribute = attrInput ? (Number.parseInt(attrInput.value, 10) || 0) : 0;
+                let id_customization = customizationInput ? (Number.parseInt(customizationInput.value, 10) || 0) : 0;
+                let quantity_wanted = qtyInput ? (Number.parseInt(qtyInput.value, 10) || 1) : 1;
+                let price_amount = priceMeta ? (Number.parseFloat(priceMeta.getAttribute('content')) || 0) : 0;
 
                 return '?id_product=' + id_product
                     + '&id_product_attribute=' + id_product_attribute
@@ -348,7 +348,7 @@ var AdyenWallets = window.AdyenWallets || {};
                     url: checkoutConfigUrl,
                     data: data,
                     success: function (response) {
-                        amount = parseInt(response.amount) / 100;
+                        amount = Number.parseInt(response.amount) / 100;
 
                         if (countryCode === '') {
                             countryCode = response.country;
@@ -498,7 +498,7 @@ var AdyenWallets = window.AdyenWallets || {};
                 url: checkoutConfigUrl,
                 data: data,
                 success: function (response) {
-                    amount = parseInt(response.amount) / 100;
+                    amount = Number.parseInt(response.amount) / 100;
                     let applePayShippingMethodUpdate = {};
 
                     applePayShippingMethodUpdate.newTotal = {
