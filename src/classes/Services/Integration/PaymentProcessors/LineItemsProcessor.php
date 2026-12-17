@@ -44,10 +44,10 @@ class LineItemsProcessor implements LineItemsProcessorInterface, PaymentLinkLine
     {
         $cart = new \Cart($cartId);
         $basketContent = $cart->getProducts();
+        $link = \Context::getContext()->link ?: new \Link();
         $lineItems = [];
 
         foreach ($basketContent as $item) {
-            $image = new \Image($item['id_image']);
             $category = new \Category($item['id_category_default']);
             $amountExcludingTax = $item['price_with_reduction_without_tax'];
             $amountIncludingTax = $item['price_with_reduction'];
@@ -61,7 +61,7 @@ class LineItemsProcessor implements LineItemsProcessorInterface, PaymentLinkLine
                 $taxAmount * 100,
                 $item['rate'] * 100,
                 $description ?: strip_tags($item['name']),
-                _PS_IMG_DIR_ . $image->getImgPath() . '.' . $image->image_format,
+                $link->getImageLink((string) $item['link_rewrite'], (string) $item['id_image']),
                 $category->getName($cart->id_lang),
                 $item['quantity'] ?? 0
             );

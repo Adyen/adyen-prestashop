@@ -17,6 +17,7 @@ use Adyen\Core\BusinessLogic\Domain\Payment\Models\MethodAdditionalData\Oney;
 use Adyen\Core\BusinessLogic\Domain\Payment\Models\PaymentMethod;
 use Adyen\Core\BusinessLogic\Domain\Payment\Services\PaymentService;
 use Adyen\Core\BusinessLogic\Domain\Translations\Model\TranslatableLabel;
+use Adyen\Core\Infrastructure\Logger\Logger;
 use Adyen\Core\Infrastructure\ServiceRegister;
 use AdyenPayment\Classes\Repositories\ProductRepository;
 use AdyenPayment\Classes\Services\CheckoutHandler;
@@ -272,50 +273,96 @@ class PaymentController extends \ModuleFrontController
         $total = $cart->getOrderTotal(true, \Cart::BOTH, null, $idCarrier);
         $shouldCalculateSurcharge = $this->methodHasSurcharge($method);
 
-        if ($shouldCalculateSurcharge) {
-            $product = $this->createSurchargeProduct($method, $total, $cart->id_currency);
-            $productId = $product->id;
-            \StockAvailable::setQuantity($productId, 0, 1);
-            $cart->updateQty(1, $productId);
-            $cart->getPackageList(true);
-            $cart->clearCache(true);
-            $cart->update();
+        $hasSurchargeLock = $shouldCalculateSurcharge && $this->acquireSurchargeLock();
+
+        try {
+            if ($shouldCalculateSurcharge) {
+                $product = $this->createSurchargeProduct($method, $total, $cart->id_currency);
+                $productId = $product->id;
+                \StockAvailable::setQuantity($productId, 0, 1);
+                $cart->updateQty(1, $productId);
+                $cart->getPackageList(true);
+                $cart->clearCache(true);
+                $cart->update();
+            }
+
+            $inProgressPaymentId = AdminAPI::get()->orderMappings((string) $cart->id_shop)
+                ->getOrderStatusMap()->toArray()['inProgress'];
+
+            $inProgressPaymentId = (int) $inProgressPaymentId ?: \Configuration::get('PS_OS_PREPARATION');
+
+            // refresh delivery option list because of guest express checkout
+            $cart->getDeliveryOptionList(new \Country($cart->id_address_delivery), true);
+
+            /** @var \AdyenOfficial $module */
+            $module = $this->module;
+
+            $module->validateOrder(
+                $cart->id,
+                (int) $inProgressPaymentId,
+                $amount->getPriceInCurrencyUnits(),
+                $this->module->displayName,
+                null,
+                [],
+                null,
+                true,
+                $cart->secure_key
+            );
+
+            /** @var \AdyenOfficial $module */
+            $module = $this->module;
+            $order = new \Order($module->currentOrder);
+            if ((int) $order->id_carrier !== (int) $cart->id_carrier) {
+                $this->updateShippingCost($order, $cart->getPackageShippingCost(), $idCarrier, (int) $inProgressPaymentId);
+            }
+
+            if ($shouldCalculateSurcharge && $product->active) {
+                $product->toggleStatus();
+                $product->update();
+            }
+        } finally {
+            if ($hasSurchargeLock) {
+                $this->releaseSurchargeLock();
+            }
+        }
+    }
+
+    /**
+     * @return bool
+     */
+    private function acquireSurchargeLock(): bool
+    {
+        $acquired = (int) \Db::getInstance()->getValue(
+            "SELECT GET_LOCK('" . pSQL($this->getSurchargeLockName()) . "', 10)",
+            false
+        ) === 1;
+
+        if (!$acquired) {
+            Logger::logWarning('Surcharge product lock was not acquired, the order is created without it.');
         }
 
-        $inProgressPaymentId = AdminAPI::get()->orderMappings((string) $cart->id_shop)
-            ->getOrderStatusMap()->toArray()['inProgress'];
+        return $acquired;
+    }
 
-        $inProgressPaymentId = (int) $inProgressPaymentId ?: \Configuration::get('PS_OS_PREPARATION');
-
-        // refresh delivery option list because of guest express checkout
-        $cart->getDeliveryOptionList(new \Country($cart->id_address_delivery), true);
-
-        /** @var \AdyenOfficial $module */
-        $module = $this->module;
-
-        $module->validateOrder(
-            $cart->id,
-            (int) $inProgressPaymentId,
-            $amount->getPriceInCurrencyUnits(),
-            $this->module->displayName,
-            null,
-            [],
-            null,
-            true,
-            $cart->secure_key
+    /**
+     * @return void
+     */
+    private function releaseSurchargeLock(): void
+    {
+        \Db::getInstance()->getValue(
+            "SELECT RELEASE_LOCK('" . pSQL($this->getSurchargeLockName()) . "')",
+            false
         );
+    }
 
-        /** @var \AdyenOfficial $module */
-        $module = $this->module;
-        $order = new \Order($module->currentOrder);
-        if ((int) $order->id_carrier !== (int) $cart->id_carrier) {
-            $this->updateShippingCost($order, $cart->getPackageShippingCost(), $idCarrier, (int) $inProgressPaymentId);
-        }
-
-        if ($shouldCalculateSurcharge && $product->active) {
-            $product->toggleStatus();
-            $product->update();
-        }
+    /**
+     * MySQL locks are server-wide, so the name includes the shop database and table prefix.
+     *
+     * @return string
+     */
+    private function getSurchargeLockName(): string
+    {
+        return 'adyen_surcharge_' . md5(_DB_NAME_ . _DB_PREFIX_);
     }
 
     /**
