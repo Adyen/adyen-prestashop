@@ -13,6 +13,9 @@ class ImageHandler
 {
     private const ADYEN_PAYMENT_IMAGE_DIRECTORY = _PS_IMG_DIR_ . 'adyen/';
 
+    /** @var string[] Image types that the back office upload fields accept */
+    private const ALLOWED_MIME_TYPES = ['image/png', 'image/jpeg', 'image/svg+xml', 'image/svg'];
+
     /**
      * Saves image in directory. If saving is successful returns true.
      *
@@ -24,6 +27,10 @@ class ImageHandler
      */
     public static function saveImage(string $file, string $fileName, string $storeId): bool
     {
+        if (!self::isValidPathPart($fileName, $storeId) || !self::isAllowedImage($file)) {
+            return false;
+        }
+
         if (!file_exists(self::ADYEN_PAYMENT_IMAGE_DIRECTORY)) {
             mkdir(self::ADYEN_PAYMENT_IMAGE_DIRECTORY);
         }
@@ -60,6 +67,10 @@ class ImageHandler
      */
     public static function removeImage(string $fileName, string $storeId): void
     {
+        if (!self::isValidPathPart($fileName, $storeId)) {
+            return;
+        }
+
         if (file_exists(self::ADYEN_PAYMENT_IMAGE_DIRECTORY . $storeId . '/' . $fileName . '.png')) {
             unlink(self::ADYEN_PAYMENT_IMAGE_DIRECTORY . $storeId . '/' . $fileName . '.png');
         }
@@ -74,6 +85,10 @@ class ImageHandler
      */
     public static function removeDirectoryForStore(string $storeId): void
     {
+        if (!ctype_digit($storeId)) {
+            return;
+        }
+
         if (file_exists(self::ADYEN_PAYMENT_IMAGE_DIRECTORY . $storeId)) {
             rmdir(self::ADYEN_PAYMENT_IMAGE_DIRECTORY . $storeId);
         }
@@ -89,5 +104,32 @@ class ImageHandler
         if (file_exists(self::ADYEN_PAYMENT_IMAGE_DIRECTORY)) {
             rmdir(self::ADYEN_PAYMENT_IMAGE_DIRECTORY);
         }
+    }
+
+    /**
+     * Store and file names become path segments, so they may not contain separators or dots.
+     *
+     * @param string $fileName
+     * @param string $storeId
+     *
+     * @return bool
+     */
+    private static function isValidPathPart(string $fileName, string $storeId): bool
+    {
+        return ctype_digit($storeId) && preg_match('/^[A-Za-z0-9_-]+$/', $fileName) === 1;
+    }
+
+    /**
+     * @param string $file
+     *
+     * @return bool
+     */
+    private static function isAllowedImage(string $file): bool
+    {
+        if (!is_uploaded_file($file) || !function_exists('mime_content_type')) {
+            return false;
+        }
+
+        return in_array(mime_content_type($file), self::ALLOWED_MIME_TYPES, true);
     }
 }

@@ -20,6 +20,7 @@ class AdyenPrestaShopUtility
      */
     public static function dieJson(?Response $response = null): void
     {
+        static::sendNoStoreHeaders();
         header('Content-Type: application/json');
 
         if ($response && !$response->isSuccessful()) {
@@ -36,6 +37,7 @@ class AdyenPrestaShopUtility
      */
     public static function dieJsonArray(array $response): void
     {
+        static::sendNoStoreHeaders();
         header('Content-Type: application/json');
 
         exit(json_encode($response));
@@ -50,6 +52,7 @@ class AdyenPrestaShopUtility
      */
     public static function die404(array $data = []): void
     {
+        static::sendNoStoreHeaders();
         header('HTTP/1.1 404 Not Found');
 
         exit(json_encode($data));
@@ -64,6 +67,7 @@ class AdyenPrestaShopUtility
      */
     public static function die400(array $data = []): void
     {
+        static::sendNoStoreHeaders();
         header('HTTP/1.1 400 Bad Request');
 
         exit(json_encode($data));
@@ -71,6 +75,7 @@ class AdyenPrestaShopUtility
 
     public static function die403(array $data = []): void
     {
+        static::sendNoStoreHeaders();
         header('HTTP/1.1 403 Forbidden');
 
         exit(json_encode($data));
@@ -109,9 +114,21 @@ class AdyenPrestaShopUtility
      */
     public static function diePlain($plainText = ''): void
     {
+        static::sendNoStoreHeaders();
         header('Content-Type: text/plain');
 
         exit($plainText);
+    }
+
+    /**
+     * Responses carry cart, payment and shopper data, so no browser or proxy may cache them.
+     *
+     * @return void
+     */
+    protected static function sendNoStoreHeaders(): void
+    {
+        header('Cache-Control: no-store, private');
+        header('Pragma: no-cache');
     }
 
     /**

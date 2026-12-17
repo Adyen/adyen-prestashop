@@ -58,8 +58,23 @@ class AdyenOfficialWebhookModuleFrontController extends ModuleFrontController
     public function postProcess()
     {
         $payload = Tools::file_get_contents('php://input');
+        $data = json_decode($payload, true);
+
+        if (!is_array($data)) {
+            AdyenPrestaShopUtility::die400(['errorMessage' => 'Invalid request.']);
+        }
+
         $storeId = Tools::getValue('storeId');
-        $result = WebhookAPI::get()->webhookHandler($storeId ?? '')->handleRequest(json_decode($payload, true));
+        $result = WebhookAPI::get()->webhookHandler($storeId ?? '')->handleRequest($data);
+        $response = $result->toArray();
+
+        if (!$result->isSuccessful() && ($response['errorCode'] ?? '') === 'general.unhandled') {
+            http_response_code($result->getStatusCode());
+            AdyenPrestaShopUtility::dieJsonArray([
+                'errorCode' => 'general.unhandled',
+                'errorMessage' => 'Unhandled error occurred.',
+            ]);
+        }
 
         AdyenPrestaShopUtility::dieJson($result);
     }
