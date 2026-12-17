@@ -348,7 +348,7 @@ class BaseRepository implements RepositoryInterface
         $column = $condition->getColumn();
 
         if ($column === 'id') {
-            return 'id=' . $condition->getValue();
+            return 'id=' . (int) $condition->getValue();
         }
 
         $part = 'index_' . $indexMap[$column] . ' ' . $condition->getOperator();
@@ -356,7 +356,8 @@ class BaseRepository implements RepositoryInterface
             if (in_array($condition->getOperator(), [Operators::NOT_IN, Operators::IN], true)) {
                 $part .= $this->getInOperatorValues($condition);
             } else {
-                $part .= " '" . IndexHelper::castFieldValue($condition->getValue(), $condition->getValueType()) . "'";
+                $value = IndexHelper::castFieldValue($condition->getValue(), $condition->getValueType());
+                $part .= " '" . pSQL($value, true) . "'";
             }
         }
 

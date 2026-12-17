@@ -165,7 +165,7 @@ class AdyenOfficialStoredMethodsModuleFrontController extends ModuleFrontControl
             [
                 'storedPaymentMethods' => $storedPaymentMethodsInfo,
                 'numberOfStoredPaymentMethods' => count($storedPaymentMethodsInfo),
-                'deletionUrl' => Url::getFrontUrl('storedmethoddelete'),
+                'deletionUrl' => Url::getFrontUrl('storedmethoddelete', ['token' => Tools::getToken(false)]),
             ]
         );
     }

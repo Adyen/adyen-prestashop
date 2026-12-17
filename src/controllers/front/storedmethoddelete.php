@@ -33,6 +33,12 @@ class AdyenOfficialStoredMethodDeleteModuleFrontController extends ModuleFrontCo
      */
     public function postProcess(): void
     {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST'
+            || !hash_equals((string) Tools::getToken(false), (string) Tools::getValue('token'))
+        ) {
+            AdyenPrestaShopUtility::die403(['message' => 'Invalid token.']);
+        }
+
         $customerId = Context::getContext()->customer->id;
         $methodId = Tools::getValue('methodId');
         if (empty($methodId)) {

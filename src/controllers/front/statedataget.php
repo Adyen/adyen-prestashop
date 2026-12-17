@@ -17,6 +17,9 @@ class AdyenOfficialStateDataGetModuleFrontController extends ModuleFrontControll
     /** @var string File name for translation contextualization */
     public const FILE_NAME = 'AdyenOfficialStateDataGetModuleFrontController';
 
+    /** @var string[] Session keys that the storefront reads and writes through the state data endpoints */
+    private const ALLOWED_KEYS = ['stateData', 'giftCardsData'];
+
     /**
      * @throws RepositoryClassException
      */
@@ -29,14 +32,18 @@ class AdyenOfficialStateDataGetModuleFrontController extends ModuleFrontControll
 
     public function postProcess()
     {
-        $token = Tools::getValue('token');
-        $expectedToken = Tools::getToken(false);
+        $token = (string) Tools::getValue('token');
+        $expectedToken = (string) Tools::getToken(false);
 
-        if (strcasecmp($expectedToken, $token) !== 0) {
+        if (!hash_equals(strtolower($expectedToken), strtolower($token))) {
             AdyenPrestaShopUtility::die403(['message' => 'Invalid token.']);
         }
 
         $key = Tools::getValue('key');
+
+        if (!in_array($key, self::ALLOWED_KEYS, true)) {
+            AdyenPrestaShopUtility::die400(['message' => 'Invalid request.']);
+        }
 
         $result = SessionService::get($key, false);
 

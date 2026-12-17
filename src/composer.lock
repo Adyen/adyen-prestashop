@@ -12,12 +12,12 @@
             "source": {
                 "type": "git",
                 "url": "git@github.com:Adyen/adyen-php-plugin-core.git",
-                "reference": "c1201f18de0a96136e3c27c040c1eb681f137d8d"
+                "reference": "a5b947ef28e9835dc7e6aeb6dd11d6e3ad792ecc"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Adyen/adyen-php-plugin-core/zipball/c1201f18de0a96136e3c27c040c1eb681f137d8d",
-                "reference": "c1201f18de0a96136e3c27c040c1eb681f137d8d",
+                "url": "https://api.github.com/repos/Adyen/adyen-php-plugin-core/zipball/a5b947ef28e9835dc7e6aeb6dd11d6e3ad792ecc",
+                "reference": "a5b947ef28e9835dc7e6aeb6dd11d6e3ad792ecc",
                 "shasum": ""
             },
             "require": {
@@ -48,7 +48,7 @@
                 "proprietary"
             ],
             "description": "Core Adyen integration library",
-            "time": "2026-12-17T12:59:54+00:00"
+            "time": "2026-12-17T13:28:50+00:00"
         },
         {
             "name": "adyen/php-webhook-module",
