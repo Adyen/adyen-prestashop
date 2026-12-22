@@ -34,7 +34,8 @@ class AdyenOfficialPaymentConfigModuleFrontController extends ModuleFrontControl
      */
     public function postProcess()
     {
-        $cartId = $this->getCartId();
+        $validOrderKey = false;
+        $cartId = $this->getCartId($validOrderKey);
         $discountAmount = (int) Tools::getValue('discountAmount');
         $cart = new Cart($cartId);
         $currentCustomerId = (int) Context::getContext()->customer->id;
@@ -43,7 +44,7 @@ class AdyenOfficialPaymentConfigModuleFrontController extends ModuleFrontControl
             AdyenPrestaShopUtility::die400(['message' => 'Invalid parameters.']);
         }
 
-        if ($currentCustomerId && $currentCustomerId !== (int) $cart->id_customer) {
+        if ($currentCustomerId !== (int) $cart->id_customer && !$validOrderKey) {
             AdyenPrestaShopUtility::die400(['message' => 'Invalid parameters.']);
         }
 
@@ -65,7 +66,7 @@ class AdyenOfficialPaymentConfigModuleFrontController extends ModuleFrontControl
         AdyenPrestaShopUtility::dieJson($config);
     }
 
-    private function getCartId(): int
+    private function getCartId(bool &$validOrderKey): int
     {
         if ($this->context->cart && (int) $this->context->cart->id > 0) {
             return (int) $this->context->cart->id;
@@ -90,6 +91,8 @@ class AdyenOfficialPaymentConfigModuleFrontController extends ModuleFrontControl
             if (!hash_equals($order->secure_key, $key)) {
                 AdyenPrestaShopUtility::die400(['message' => 'Invalid parameters.']);
             }
+
+            $validOrderKey = true;
         }
 
         return $cartId;
