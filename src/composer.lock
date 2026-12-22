@@ -4,11 +4,11 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "a0481bfdc16fb77b68fe237d7177228c",
+    "content-hash": "b5e98d4f0cbfd866ef8816eb66544c54",
     "packages": [
         {
             "name": "adyen/integration-core",
-            "version": "dev-MAIN-2903",
+            "version": "dev-MAIN-2903-triage",
             "source": {
                 "type": "git",
                 "url": "git@github.com:Adyen/adyen-php-plugin-core.git",
@@ -1765,6 +1765,6 @@
         "ext-simplexml": "*",
         "ext-openssl": "*"
     },
-    "platform-dev": [],
-    "plugin-api-version": "2.2.0"
+    "platform-dev": {},
+    "plugin-api-version": "2.9.0"
 }
