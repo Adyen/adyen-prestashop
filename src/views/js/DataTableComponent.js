@@ -11,6 +11,7 @@ if (!window.AdyenFE.components) {
     /**
      * @typedef TableCell
      * @property {string?} label
+     * @property {string?} textContent Text to render without parsing HTML.
      * @property {string?} className
      * @property {(cell: HTMLTableCellElement) => void?} renderer
      */
@@ -23,7 +24,14 @@ if (!window.AdyenFE.components) {
      * @returns {HTMLElement}
      */
     const renderCell = (type, cellData) => {
-        const cell = generator.createElement(type, cellData.className, cellData.label);
+        const cell = generator.createElement(
+            type,
+            cellData.className,
+            cellData.textContent === undefined ? cellData.label : ''
+        );
+        if (cellData.textContent !== undefined) {
+            cell.textContent = cellData.textContent;
+        }
         cellData.renderer && cellData.renderer(cell);
 
         return cell;
@@ -86,7 +94,14 @@ if (!window.AdyenFE.components) {
         const mobileWrapper = generator.createElement('div', 'adl-data-table-wrapper');
         mobileWrapper.append(
             ...items.map((item) => {
-                const paymentName = generator.createElement('div', 'adlp-payment-method-name', item[0].label);
+                const paymentName = generator.createElement(
+                    'div',
+                    'adlp-payment-method-name',
+                    item[0].textContent === undefined ? item[0].label : ''
+                );
+                if (item[0].textContent !== undefined) {
+                    paymentName.textContent = item[0].textContent;
+                }
                 const infoList = generator.createElement('ul', 'adlp-payment-info-list', '', null, [
                     createCardItemElements(header[4], item[4], 'adlp-info-status'),
                     createCardItemElements(header[1], item[1], 'adlp-info-currencies'),

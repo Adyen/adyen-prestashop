@@ -408,7 +408,7 @@ if (!window.AdyenFE) {
             const rows = paymentMethods.map((method) => {
                 return [
                     {
-                        label: method.name,
+                        textContent: method.name,
                         className: 'adlm--left-aligned',
                         renderer: (cell) =>
                             cell.prepend(generator.createElement('img', 'adlp-payment-logo', '', {src: method.logo}))
@@ -845,9 +845,12 @@ if (!window.AdyenFE) {
                     generator.createElement(
                         'h2',
                         '',
-                        'payments.configure.title|' + (method.methodName || method.name),
+                        '',
                         null,
                         [
+                            document.createTextNode(
+                                translationService.translate('payments.configure.title', [method.methodName || method.name])
+                            ),
                             generator.createElement(
                                 'div',
                                 'adlp-status-badge adlt--' + (method.status ? 'active' : 'inactive'),
