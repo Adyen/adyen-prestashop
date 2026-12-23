@@ -1,4 +1,14 @@
 $(document).ready(function () {
+    // Wallet components send the payment over XHR, so a checkout script that submits the
+    // selected payment option form must not post a wallet form without the component state data.
+    $(document).on(
+        'submit',
+        'form.adyen-form-applepay, form.adyen-form-googlepay, form.adyen-form-paywithgoogle, form.adyen-form-paypal',
+        function (event) {
+            event.preventDefault();
+        }
+    );
+
     const onePageCheckout = isOnePageCheckout();
 
     if (!onePageCheckout && !isPaymentStepCurrent()) {
@@ -30,10 +40,6 @@ $(document).ready(function () {
     let token = '';
     let saveStateDataUrl = '';
     let getStateDataUrl = '';
-
-    function preventSubmit(event) {
-        event.preventDefault(); // Prevents the form from being submitted for ApplePay button
-    }
 
     let opcSubmitFailed = false;
     // Full checkout validity from OPC (fields, carrier, payment option, terms); null until known.
@@ -196,7 +202,13 @@ $(document).ready(function () {
             return $('#opc-pay-button');
         }
 
-        return $("#payment-confirmation button[type=submit]");
+        let orderBtn = $("#payment-confirmation button[type=submit]");
+        if (orderBtn.length) {
+            return orderBtn;
+        }
+
+        // Some one-page checkouts render their own pay button outside #payment-confirmation.
+        return $('#checkout-payment-confirmation button[name="paymentConfirmation"]');
     }
 
     function replaceAdyenButton() {
