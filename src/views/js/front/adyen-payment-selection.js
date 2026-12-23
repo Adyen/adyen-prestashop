@@ -1,92 +1,186 @@
 $(document).ready(function () {
-    if (!isPaymentStepCurrent()) {
+    const onePageCheckout = isOnePageCheckout();
+
+    if (!onePageCheckout && !isPaymentStepCurrent()) {
         return;
     }
 
     let submitButtonReplacingComponents = ['applepay', 'paywithgoogle', 'googlepay', 'paypal'];
     let divPlaceOrder = document.getElementById('payment-confirmation');
-    let placeOrder = $(divPlaceOrder).find('[type=submit]');
-    let formConditions = document.getElementById('conditions-to-approve');
-    let checkBox = $(formConditions).find('[name="conditions_to_approve[terms-and-conditions]"]');
+    let placeOrder = onePageCheckout ? $('#opc-pay-button') : $(divPlaceOrder).find('[type=submit]');
+    // The Place order button state OPC set last, before any change made here; null until known.
+    let opcPayButtonEnabled = null;
+    // The Place order button amount OPC wrote last, and the observer of OPC's writes to it.
+    let opcPayAmount = null;
+    let observedPayAmount = null;
+    let payAmountObserver = null;
+    let formConditions = null;
+    let checkBox = $();
     let checkoutController = null;
     let paymentId = 0;
-    let paymentOptions = $('input[name="payment-option"]');
-    let adyenPaymentMethods = document.getElementsByClassName('adyen-payment-method');
-    let paymentUrl = document.getElementsByClassName('adyen-action-url')[0];
-    let checkoutUrl = document.getElementsByClassName('adyen-checkout-url')[0];
-    let token = document.getElementsByClassName('adyen-token')[0].value;
-    let saveStateDataUrl = document.getElementsByClassName('adyen-state-data-url')[0].value;
-    let getStateDataUrl = document.getElementsByClassName('adyen-get-state-data-url')[0].value;
+    let paymentRoot = document;
+    let paymentUrl = null;
+    let checkoutUrl = null;
+    let token = '';
+    let saveStateDataUrl = '';
+    let getStateDataUrl = '';
     let totalDiscount = 0;
     let minorTotalDiscount = 0;
     let remainingAmount = -1;
-    let orderTotalAmount = document.getElementsByClassName('adyen-order-total-amount')[0];
+    let initialized = false;
+    // Counts the list renders, so a gift card answer of an older render is not shown again.
+    let giftCardRender = 0;
 
-    checkoutController = getCheckoutController(document.getElementsByClassName('adyen-config-url')[0].value);
-
-    $('.payment__option').filter(function () {
-        return $(this).find('input[data-module-name="adyenofficial"]').length > 0;
-    }).addClass('adyen-image');
-    $('.payment-option').filter(function () {
-        return $(this).find('input[data-module-name="adyenofficial"]').length > 0;
-    }).addClass('adyen-image');
-
-    for (let adyenPaymentMethod of adyenPaymentMethods) {
-        adyenPaymentMethod.addEventListener('click', (event) => {
-            event.stopPropagation();
-        })
+    if (onePageCheckout) {
+        prestashop.on('opcPaymentMethodsUpdated', init);
+        // OPC sets the button state on every field change, section refresh and terms change,
+        // and emits this event right after, so invalid card details are applied on top of it.
+        prestashop.on('opcFormValidated', function () {
+            opcPayButtonEnabled = !placeOrder.prop('disabled');
+            disableForInvalidComponent();
+        });
+        prestashop.on('opcPaymentMethodsRefreshed', applyOpcSurcharge);
     }
 
-    checkBox.change(function (event) {
-        if (checkBox.is(":checked") && checkoutController) {
-            let paymentForm = $("#pay-with-" + paymentId + "-form");
+    init();
+
+    // OPC re-renders the payment list on every address or carrier change, so every lookup and
+    // every binding to an element inside the list is repeated on each render.
+    function init() {
+        // The express checkout block uses the same hidden input classes as the payment options,
+        // so lookups stay inside the payment list where OPC provides one.
+        paymentRoot = document.getElementById('opc-payment-methods') || document;
+        checkoutController = null;
+
+        let tokenInput = findInput('adyen-token');
+
+        if (!tokenInput) {
+            return;
+        }
+
+        formConditions = document.getElementById('conditions-to-approve');
+        checkBox = $(formConditions).find('[name="conditions_to_approve[terms-and-conditions]"]');
+        paymentUrl = findInput('adyen-action-url');
+        checkoutUrl = findInput('adyen-checkout-url');
+        token = tokenInput.value;
+        saveStateDataUrl = findInput('adyen-state-data-url').value;
+        getStateDataUrl = findInput('adyen-get-state-data-url').value;
+
+        checkoutController = getCheckoutController(findInput('adyen-config-url').value);
+
+        $(paymentRoot).find('.payment__option, .payment-option').filter(function () {
+            return $(this).find('input[data-module-name="adyenofficial"]').length > 0;
+        }).addClass('adyen-image');
+
+        for (let adyenPaymentMethod of paymentRoot.getElementsByClassName('adyen-payment-method')) {
+            adyenPaymentMethod.addEventListener('click', (event) => {
+                event.stopPropagation();
+            })
+        }
+
+        // Bound on the checkbox itself, because stopPropagation() must stop the theme handlers
+        // registered higher up.
+        checkBox.off('change.adyen').on('change.adyen', function (event) {
+            if (checkBox.is(":checked") && checkoutController) {
+                let paymentForm = $("#pay-with-" + paymentId + "-form");
+                let type = paymentForm.find('[name=adyen-type]').val();
+                if (paymentForm.children(".adyen-payment-method").length > 0
+                    && !submitButtonReplacingComponents.includes(type)) {
+                    handleStateChange();
+
+                    // OPC validates the terms through its own change handler, which must still run.
+                    if (!onePageCheckout) {
+                        event.stopPropagation();
+                    }
+                }
+            }
+        })
+
+        if (!initialized) {
+            $(document).on("change", "input[name='payment-option']", function () {
+                paymentId = this.id;
+                let paymentForm = $("#pay-with-" + paymentId + "-form");
+                let type = paymentForm.find('[name=adyen-type]').val();
+
+                if (onePageCheckout && opcPayButtonEnabled !== null) {
+                    placeOrder.prop('disabled', !opcPayButtonEnabled);
+                }
+
+                if (paymentForm.children(".adyen-payment-method").length > 0
+                    && !submitButtonReplacingComponents.includes(type)) {
+                    mountComponent(paymentForm);
+                }
+
+                disableForInvalidComponent();
+                applyOpcSurcharge();
+            });
+
+            initialized = true;
+        }
+
+        mountPreselectedComponent();
+        disableForInvalidComponent();
+        applyOpcSurcharge();
+
+        remainingAmount = sessionStorage.getItem('remainingAmount') ? Number.parseFloat(sessionStorage.getItem('remainingAmount')) : -1;
+        totalDiscount = sessionStorage.getItem('totalDiscount') ? Number.parseFloat(sessionStorage.getItem('totalDiscount')) : 0;
+        minorTotalDiscount = sessionStorage.getItem('minorTotalDiscount') ? Number.parseInt(sessionStorage.getItem('minorTotalDiscount')) : 0;
+        let orderTotalAmount = findInput('adyen-order-total-amount');
+        let orderTotalAmountValue = orderTotalAmount ? Number.parseFloat(orderTotalAmount.value) : -1;
+        if (orderTotalAmountValue !== -1 && remainingAmount !== -1 && orderTotalAmountValue !== remainingAmount + totalDiscount) {
+            remainingAmount = orderTotalAmountValue - totalDiscount;
+            sessionStorage.setItem('remainingAmount', remainingAmount);
+        }
+
+        let render = ++giftCardRender;
+
+        checkoutController.getGiftCardStateData().then(responses => {
+            if (render !== giftCardRender) {
+                return;
+            }
+
+            let originalPaymentId = paymentId;
+            if (responses.giftCardsData !== undefined) {
+                for (let response of responses.giftCardsData) {
+                    paymentId = response.paymentId;
+                    renderGiftCardDetails(response, response.cardValue, response, true);
+                }
+            }
+
+            paymentId = originalPaymentId;
+        });
+    }
+
+    function findInput(className) {
+        return paymentRoot.getElementsByClassName(className)[0];
+    }
+
+    // OPC restores the last selected option in the template, without a change event.
+    function mountPreselectedComponent() {
+        let paymentOptions = $(paymentRoot).find('input[name="payment-option"]');
+        let selectedOption = onePageCheckout ? paymentOptions.filter(':checked')[0] : null;
+
+        if (selectedOption) {
+            let paymentForm = $("#pay-with-" + selectedOption.id + "-form");
             let type = paymentForm.find('[name=adyen-type]').val();
+
             if (paymentForm.children(".adyen-payment-method").length > 0
                 && !submitButtonReplacingComponents.includes(type)) {
-                handleStateChange();
-                event.stopPropagation();
+                paymentId = selectedOption.id;
+                mountComponent(paymentForm);
+            }
+
+            return;
+        }
+
+        if (paymentOptions.length === 1) {
+            let paymentForm = $("#pay-with-payment-option-1-form");
+            if (paymentForm.children(".adyen-payment-method").length > 0) {
+                paymentId = "payment-option-1";
+                mountComponent(paymentForm);
             }
         }
-    })
-
-    if (paymentOptions.length === 1) {
-        let paymentForm = $("#pay-with-payment-option-1-form");
-        if (paymentForm.children(".adyen-payment-method").length > 0) {
-            paymentId = "payment-option-1";
-            mountComponent(paymentForm);
-        }
     }
-
-    $(document).on("change", "input[name='payment-option']", function () {
-        paymentId = this.id;
-        let paymentForm = $("#pay-with-" + paymentId + "-form");
-        let type = paymentForm.find('[name=adyen-type]').val();
-        if (paymentForm.children(".adyen-payment-method").length > 0
-            && !submitButtonReplacingComponents.includes(type)) {
-            mountComponent(paymentForm);
-        }
-    });
-
-    remainingAmount = sessionStorage.getItem('remainingAmount') ? parseFloat(sessionStorage.getItem('remainingAmount')) : -1;
-    totalDiscount = sessionStorage.getItem('totalDiscount') ? parseFloat(sessionStorage.getItem('totalDiscount')) : 0;
-    minorTotalDiscount = sessionStorage.getItem('minorTotalDiscount') ? parseInt(sessionStorage.getItem('minorTotalDiscount')) : 0;
-    let orderTotalAmountValue = orderTotalAmount ? parseFloat(orderTotalAmount.value) : -1;
-    if (orderTotalAmountValue !== -1 && remainingAmount !== -1 && orderTotalAmountValue !== remainingAmount + totalDiscount) {
-        remainingAmount = orderTotalAmountValue - totalDiscount;
-        sessionStorage.setItem('remainingAmount', remainingAmount);
-    }
-
-    checkoutController.getGiftCardStateData().then(responses => {
-        let originalPaymentId = paymentId;
-        if (responses.giftCardsData !== undefined) {
-            for (let response of responses.giftCardsData) {
-                paymentId = response.paymentId;
-                renderGiftCardDetails(response, response.cardValue, response);
-            }
-        }
-
-        paymentId = originalPaymentId;
-    });
 
     function mountComponent(paymentForm) {
         let type = paymentForm.find('[name=adyen-type]').val();
@@ -107,6 +201,12 @@ $(document).ready(function () {
     }
 
     function handleStateChange() {
+        // A component mounted before the customer switched to another option still reports its
+        // state, and on OPC it must not change the button of the option now selected.
+        if (onePageCheckout && !isComponentOptionSelected()) {
+            return;
+        }
+
         let paymentForm = $("#pay-with-" + paymentId + "-form");
         let prestaVersion = paymentForm.find('[name=adyen-presta-version]').val();
         let checkbox = $(formConditions).find('[name="conditions_to_approve[terms-and-conditions]"]');
@@ -134,6 +234,13 @@ $(document).ready(function () {
     }
 
     function disablePlaceOrderButton(prestaVersion) {
+        if (onePageCheckout) {
+            rememberOpcPayButtonState();
+            placeOrder.prop('disabled', true);
+
+            return;
+        }
+
         placeOrder.attr('disabled', 'disabled');
         if (prestaVersion >= '1.7.7.2') {
             placeOrder.addClass('disabled');
@@ -141,11 +248,137 @@ $(document).ready(function () {
     }
 
     function enablePlaceOrderButton() {
+        if (onePageCheckout) {
+            // Valid card details never override an OPC requirement such as the terms.
+            rememberOpcPayButtonState();
+            placeOrder.prop('disabled', !opcPayButtonEnabled);
+
+            return;
+        }
+
         placeOrder.removeAttr('disabled');
         // Always drop the CSS class as well: Hummingbird renders the button with the "disabled"
         // class when no payment option is preselected, and PrestaShop < 1.7.7.2 core.js only ever
         // toggles the attribute, so nothing else would remove the class and the button stays blocked.
         placeOrder.removeClass('disabled');
+    }
+
+    function rememberOpcPayButtonState() {
+        if (opcPayButtonEnabled === null) {
+            opcPayButtonEnabled = !placeOrder.prop('disabled');
+        }
+    }
+
+    // OPC lets the customer place the order without valid details for a component payment
+    // option, so its button is disabled while the selected Adyen component is invalid.
+    function disableForInvalidComponent() {
+        if (!onePageCheckout || !checkoutController || !isComponentOptionSelected()) {
+            return;
+        }
+
+        if (!checkoutController.isPaymentMethodStateValid()) {
+            disablePlaceOrderButton();
+        }
+    }
+
+    function isComponentOptionSelected() {
+        let selectedOption = $('input[name="payment-option"]:checked')[0];
+
+        if (!selectedOption) {
+            return false;
+        }
+
+        let paymentForm = $("#pay-with-" + selectedOption.id + "-form");
+        let type = paymentForm.find('[name=adyen-type]').val();
+
+        return paymentForm.children(".adyen-payment-method").length > 0
+            && !submitButtonReplacingComponents.includes(type);
+    }
+
+    // The surcharge is added to the order only when it is created, so OPC shows the cart total
+    // without it on the Place order button.
+    function applyOpcSurcharge() {
+        let payAmount = document.getElementById('opc-pay-amount');
+
+        if (!onePageCheckout || !payAmount) {
+            return;
+        }
+
+        observePayAmount(payAmount);
+
+        // OPC may have written the amount in this same task, before its records reached the observer.
+        if (payAmountObserver && payAmountObserver.takeRecords().length) {
+            opcPayAmount = payAmount.textContent;
+        }
+
+        let surcharge = getSelectedSurcharge();
+
+        // The surcharge total was calculated on the cart total of the last payment list render.
+        // When OPC shows another total, the list has not caught up yet and OPC's amount stays.
+        if (surcharge && digitsOf(opcPayAmount) !== digitsOf(surcharge.base)) {
+            surcharge = null;
+        }
+
+        let text = surcharge ? surcharge.total : opcPayAmount;
+
+        if (payAmount.textContent !== text) {
+            payAmount.textContent = text;
+        }
+
+        // Only OPC's writes reach the observer, also when OPC writes the text shown here.
+        if (payAmountObserver) {
+            payAmountObserver.takeRecords();
+        }
+    }
+
+    function digitsOf(text) {
+        return (text || '').replace(/\D/g, '');
+    }
+
+    function getSelectedSurcharge() {
+        let selectedOption = $('input[name="payment-option"]:checked')[0];
+
+        if (!selectedOption) {
+            return null;
+        }
+
+        let paymentForm = $("#pay-with-" + selectedOption.id + "-form");
+        let total = paymentForm.find('.adyen-surcharge-total').val();
+
+        if (!total) {
+            return null;
+        }
+
+        return {
+            total: total,
+            base: paymentForm.find('.adyen-surcharge-base').val()
+        };
+    }
+
+    // OPC writes the cart total into the amount element on every cart update, so the surcharge is
+    // applied again after each write.
+    function observePayAmount(payAmount) {
+        if (observedPayAmount === payAmount) {
+            return;
+        }
+
+        if (payAmountObserver) {
+            payAmountObserver.disconnect();
+        }
+
+        opcPayAmount = payAmount.textContent;
+        observedPayAmount = payAmount;
+        payAmountObserver = null;
+
+        if (typeof MutationObserver === 'undefined') {
+            return;
+        }
+
+        payAmountObserver = new MutationObserver(function () {
+            opcPayAmount = payAmount.textContent;
+            applyOpcSurcharge();
+        });
+        payAmountObserver.observe(payAmount, {childList: true, subtree: true, characterData: true});
     }
 
     function getCheckoutController(checkoutConfigUrl) {
@@ -198,7 +431,7 @@ $(document).ready(function () {
     }
 
     function checkBalance(resolve, reject, data) {
-        let checkBalanceUrl = document.getElementsByClassName('adyen-balance-check-url')[0].value;
+        let checkBalanceUrl = findInput('adyen-balance-check-url').value;
 
         $.ajax({
             method: 'POST',
@@ -216,25 +449,25 @@ $(document).ready(function () {
                 delete response.response;
                 checkoutController.getGiftCardStateData().then(savedData => {
                     checkoutController.getPaymentMethodStateData().then(stateData => {
-                        let cardValue = parseFloat(response.majorValue);
+                        let cardValue = Number.parseFloat(response.majorValue);
 
                         if (remainingAmount === -1) {
                             remainingAmount = response.orderTotal;
                         }
 
                         if (response.resultCode === 'Success') {
-                            cardValue = parseFloat(remainingAmount).toFixed(2);
+                            cardValue = Number.parseFloat(remainingAmount).toFixed(2);
                             remainingAmount = 0;
                             totalDiscount = response.orderTotal;
                         } else {
                             remainingAmount -= response.majorValue;
-                            totalDiscount = parseFloat(totalDiscount) + parseFloat(response.majorValue);
+                            totalDiscount = Number.parseFloat(totalDiscount) + Number.parseFloat(response.majorValue);
                         }
 
-                        minorTotalDiscount = parseInt(minorTotalDiscount) + parseInt(response.minorValue);
+                        minorTotalDiscount = Number.parseInt(minorTotalDiscount) + Number.parseInt(response.minorValue);
 
                         let data = [];
-                        data['cardAmount'] = remainingAmount === 0 ? response.minorOrderTotal - minorTotalDiscount : parseInt(response.minorValue);
+                        data['cardAmount'] = remainingAmount === 0 ? response.minorOrderTotal - minorTotalDiscount : Number.parseInt(response.minorValue);
 
                         sessionStorage.setItem('remainingAmount', remainingAmount);
                         sessionStorage.setItem('totalDiscount', totalDiscount);
@@ -249,7 +482,7 @@ $(document).ready(function () {
                         stateData.stateData.currency = response.currency;
                         stateData.stateData.minorOrderTotal = response.minorOrderTotal;
                         stateData.stateData.paymentId = paymentId;
-                        stateData.stateData.cardAmount = parseInt(response.minorValue);
+                        stateData.stateData.cardAmount = Number.parseInt(response.minorValue);
                         stateData.stateData.cardValue = cardValue;
 
                         if (savedData.giftCardsData === undefined) {
@@ -283,9 +516,9 @@ $(document).ready(function () {
             adyenMessage.remove();
         }
 
-        totalDiscount = parseFloat(totalDiscount) - parseFloat(cardValue);
-        remainingAmount = parseFloat(remainingAmount) + parseFloat(cardValue);
-        minorTotalDiscount = parseInt(minorTotalDiscount) - parseInt(minorValue);
+        totalDiscount = Number.parseFloat(totalDiscount) - Number.parseFloat(cardValue);
+        remainingAmount = Number.parseFloat(remainingAmount) + Number.parseFloat(cardValue);
+        minorTotalDiscount = Number.parseInt(minorTotalDiscount) - Number.parseInt(minorValue);
 
         sessionStorage.setItem('remainingAmount', remainingAmount);
         sessionStorage.setItem('totalDiscount', totalDiscount);
@@ -409,10 +642,15 @@ $(document).ready(function () {
         cartSummary.insertBefore(adyenSummary, totalDiv);
     }
 
-    function renderGiftCardDetails(response, cardValue, savedData) {
+    function renderGiftCardDetails(response, cardValue, savedData, restored) {
         let paymentForm = $("#pay-with-" + paymentId + "-form");
         let paymentMethod = $("#" + paymentId + "-container")[0];
         let configUrl = paymentForm.find(".adyen-config-url").val();
+
+        // OPC re-renders the payment list, and the option the gift card was redeemed on can be gone.
+        if (!paymentMethod) {
+            return;
+        }
 
         if (!checkoutController) {
             checkoutController = getCheckoutController(configUrl);
@@ -438,14 +676,24 @@ $(document).ready(function () {
             .replace("{cardValue}", cardValue).replace("{currencyIso}", response.responseCurrency);
         cardInfo.appendChild(cardLabel);
         cardInfo.appendChild(removeLink);
-        cardInfo.setAttribute('adyen-card-value-minor', parseInt(response.minorValue));
-        cardInfo.setAttribute('adyen-card-value', parseFloat(cardValue));
+        cardInfo.setAttribute('adyen-card-value-minor', Number.parseInt(response.minorValue));
+        cardInfo.setAttribute('adyen-card-value', Number.parseFloat(cardValue));
         cardInfo.setAttribute('adyen-card-currency', response.currency);
 
         paymentMethod.append(cardInfo);
 
         renderCartSummary(response.currency);
-        checkoutController.unmount();
+
+        // OPC renders the list again on every address or carrier change and restores the selected
+        // option, whose component is already mounted and stays.
+        let selectedOption = $('input[name="payment-option"]:checked')[0];
+        // A gift card that pays the whole order disables every option, so no component stays.
+        let keepSelectedComponent = restored && remainingAmount !== 0
+            && selectedOption && selectedOption.id !== paymentId;
+
+        if (!keepSelectedComponent) {
+            checkoutController.unmount();
+        }
 
         if (remainingAmount === 0) {
             let completelyElements = document.getElementsByClassName('adyen-message');
@@ -475,7 +723,13 @@ $(document).ready(function () {
             return;
         }
 
-        mountComponent(paymentForm);
+        if (!keepSelectedComponent) {
+            mountComponent(paymentForm);
+        }
+    }
+
+    function isOnePageCheckout() {
+        return document.querySelector('.one-page-checkout') !== null;
     }
 
     function isPaymentStepCurrent() {

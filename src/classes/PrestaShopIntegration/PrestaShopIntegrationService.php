@@ -301,6 +301,7 @@ class PrestaShopIntegrationService
      */
     protected function log(string $message): void
     {
-        \PrestaShopLogger::addLog('Adyen: ' . $message, \PrestaShopLogger::LOG_SEVERITY_LEVEL_WARNING);
+        // 2 is the warning severity: PrestaShopLogger::LOG_SEVERITY_LEVEL_* exist only from PrestaShop 1.7.8.
+        \PrestaShopLogger::addLog('Adyen: ' . $message, 2);
     }
 }

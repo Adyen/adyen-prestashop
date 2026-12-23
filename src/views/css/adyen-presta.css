@@ -24,3 +24,8 @@
     display: inline-block;
     vertical-align: baseline;
 }
+
+/* PrestaShop 9.1+ underlines every link in #content.bootstrap except a list of exceptions. */
+#content.bootstrap #adl-page a[href] {
+    text-decoration: none;
+}

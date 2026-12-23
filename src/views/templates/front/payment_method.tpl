@@ -26,5 +26,11 @@
         <input type="hidden" name="adyen-giftcard-deducted-amount"
                value="{l s='Deducted amount: {currencySymbol}{cardValue} {currencyIso}' mod='adyenofficial'}">
         <input type="hidden" class="adyen-order-total-amount" value="{$orderTotalAmount|escape:'html':'UTF-8'}">
+        {if isset($surchargeTotal) && $surchargeTotal}
+            <input type="hidden" class="adyen-surcharge-total" value="{$surchargeTotal|escape:'html':'UTF-8'}">
+            <input type="hidden" class="adyen-surcharge-base" value="{$surchargeBase|escape:'html':'UTF-8'}">
+        {/if}
+        <input type="hidden" class="adyen-opc-save-error"
+               value="{l s='The payment was not completed because your checkout details could not be saved. Please check them and try again.' mod='adyenofficial'}">
     </form>
 </div>

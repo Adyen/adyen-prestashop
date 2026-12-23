@@ -10,7 +10,7 @@ We strongly encourage you to join us in contributing to this repository so every
 Read our [**contribution guidelines**](CONTRIBUTING.md) to find out how.
 
 ## Requirements
-This plugin supports PrestaShop versions 1.7.5.0 to 9.1.1. 
+This plugin supports PrestaShop versions 1.7.5.0 to 9.2.1, including the One Page Checkout of PrestaShop 9.2 (`ps_onepagecheckout`).
 
 The plugin integrates with the PrestaShop Account (`ps_accounts`) and PrestaShop EventBus (`ps_eventbus`) modules. Both are optional. When they are missing, they are installed or upgraded from PrestaShop Addons through the PrestaShop Module Manager. The Adyen configuration page offers to install them only to employees whose profile has the "Add" and "Edit" permissions on Modules > Module Manager. Other employees see a notice and should ask an administrator to install them.
 

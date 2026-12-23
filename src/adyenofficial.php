@@ -12,6 +12,10 @@ require_once rtrim(_PS_MODULE_DIR_, '/') . '/adyenofficial/vendor/autoload.php';
  */
 class AdyenOfficial extends PaymentModule
 {
+    // PrestaShop 1.7.5 parses this file with a PHP 7.0 parser before it loads the module, so methods
+    // here declare no nullable return types, and log severities are numbers because the
+    // PrestaShopLogger::LOG_SEVERITY_LEVEL_* constants exist only from PrestaShop 1.7.8.
+
     /**
      * @var PrestaShop\ModuleLibServiceContainer\DependencyInjection\ServiceContainer|null
      */
@@ -29,11 +33,11 @@ class AdyenOfficial extends PaymentModule
     {
         $this->name = 'adyenofficial';
         $this->tab = 'payments_gateways';
-        $this->version = '7.5.2';
+        $this->version = '7.6.0';
 
         $this->author = $this->l('Adyen');
         $this->need_instance = 0;
-        $this->ps_versions_compliancy = ['min' => '1.7.5.0', 'max' => '9.1.5'];
+        $this->ps_versions_compliancy = ['min' => '1.7.5.0', 'max' => '9.2.1'];
         $this->bootstrap = true;
 
         parent::__construct();
@@ -51,7 +55,7 @@ class AdyenOfficial extends PaymentModule
      *
      * @return object|null
      */
-    public function getService(string $serviceName): ?object
+    public function getService(string $serviceName)
     {
         if ($this->serviceContainer === null) {
             $this->serviceContainer = new PrestaShop\ModuleLibServiceContainer\DependencyInjection\ServiceContainer(
@@ -84,7 +88,7 @@ class AdyenOfficial extends PaymentModule
      *
      * @return Context|null
      */
-    public function getContext(): ?Context
+    public function getContext()
     {
         return $this->context;
     }
@@ -133,7 +137,7 @@ class AdyenOfficial extends PaymentModule
             $this->_errors[] = $e->getMessage();
             PrestaShopLogger::addLog(
                 'Adyen plugin uninstallation failed. Error: ' . $e->getMessage() . ' . Trace: ' . $e->getTraceAsString(),
-                PrestaShopLogger::LOG_SEVERITY_LEVEL_ERROR
+                3
             );
 
             return false;
@@ -370,6 +374,7 @@ class AdyenOfficial extends PaymentModule
             if ($this->creditCardEnabled($availablePaymentMethods)) {
                 foreach ($storedPaymentMethods as $method) {
                     $paymentOption = new PrestaShop\PrestaShop\Core\Payment\PaymentOption();
+                    $surchargeLimit = 0;
                     $logo = '';
                     $description = '';
                     $currency = new Currency($cart->id_currency);
@@ -414,7 +419,7 @@ class AdyenOfficial extends PaymentModule
                         'prestaVersion' => _PS_VERSION_,
                         'checkoutUrl' => $this->context->link->getPageLink('order', true, null),
                         'clickToPayLabel' => $this->l('Finish payment by saved Credit Card'),
-                    ]);
+                    ] + $this->getOnePageCheckoutSurchargeData($cart, (float) $surchargeLimit));
 
                     $paymentOption->setForm(
                         $this->getContext()->smarty->fetch($this->getTemplatePath('payment_method.tpl'))
@@ -440,6 +445,7 @@ class AdyenOfficial extends PaymentModule
 
             foreach ($config->getRecurringPaymentMethodResponse() as $method) {
                 $paymentOption = new PrestaShop\PrestaShop\Core\Payment\PaymentOption();
+                $surchargeLimit = 0;
                 $logo = '';
                 $description = '';
                 $name = '';
@@ -486,7 +492,7 @@ class AdyenOfficial extends PaymentModule
                     'prestaVersion' => _PS_VERSION_,
                     'checkoutUrl' => $this->context->link->getPageLink('order', true, null),
                     'clickToPayLabel' => $this->l('Finish payment by saved Credit Card'),
-                ]);
+                ] + $this->getOnePageCheckoutSurchargeData($cart, (float) $surchargeLimit));
 
                 $paymentOption->setForm(
                     $this->getContext()->smarty->fetch($this->getTemplatePath('payment_method.tpl'))
@@ -552,6 +558,9 @@ class AdyenOfficial extends PaymentModule
                     sprintf($this->l('Pay by %s'), $method->getName())
                     . ($surchargeLimit ? " (+$surchargeLimit" . $currency->sign . ')' : '')
                 );
+                $this->getContext()->smarty->assign(
+                    $this->getOnePageCheckoutSurchargeData($cart, (float) $surchargeLimit)
+                );
                 $paymentOption->setForm(
                     $this->getContext()->smarty->fetch($this->getTemplatePath('payment_method.tpl'))
                 );
@@ -563,6 +572,38 @@ class AdyenOfficial extends PaymentModule
         }
 
         return $paymentOptions;
+    }
+
+    /**
+     * Returns the order total the surcharge was calculated on and the total including the surcharge, formatted
+     * in the cart currency, for the One Page Checkout Place order button. The surcharge
+     * is added to the order only when the order is created, so the cart total shown by One Page Checkout
+     * does not include it.
+     *
+     * @param Cart $cart
+     * @param float $surcharge
+     *
+     * @return array
+     */
+    private function getOnePageCheckoutSurchargeData(Cart $cart, float $surcharge): array
+    {
+        // Context::getCurrentLocale() does not exist before PrestaShop 1.7.6, and One Page Checkout
+        // exists only from PrestaShop 9.2, so the module check comes first.
+        if ($surcharge <= 0 || !Module::isEnabled('ps_onepagecheckout')) {
+            return ['surchargeTotal' => '', 'surchargeBase' => ''];
+        }
+
+        $currency = new Currency($cart->id_currency);
+        $locale = $this->getContext()->getCurrentLocale();
+        // The One Page Checkout button shows the cart total on the same tax basis the customer group
+        // is displayed in (CartLazyArray::getTotals uses TaxConfiguration::includeTaxes). The base
+        // must match it, so the surcharge is shown for a group that is displayed without tax too.
+        $orderTotal = $cart->getOrderTotal((new TaxConfiguration())->includeTaxes());
+
+        return [
+            'surchargeTotal' => $locale->formatPrice($orderTotal + $surcharge, $currency->iso_code),
+            'surchargeBase' => $locale->formatPrice($orderTotal, $currency->iso_code),
+        ];
     }
 
     /**
@@ -722,6 +763,12 @@ class AdyenOfficial extends PaymentModule
      */
     public function hookDisplayExpressCheckout(): string
     {
+        // One Page Checkout renders this hook on the checkout page, where no express checkout
+        // script is loaded and its hidden inputs would shadow those of the payment options.
+        if ($this->context->controller->php_self === 'order') {
+            return '';
+        }
+
         $configUrl = AdyenPayment\Classes\Utility\Url::getFrontUrl(
             'paymentconfigexpresscheckout'
         );
