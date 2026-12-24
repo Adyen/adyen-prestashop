@@ -56,4 +56,14 @@ class AdyenCaptureController extends AdyenBaseController
         );
         AdyenPrestaShopUtility::dieJson($response);
     }
+
+    /**
+     * Called from the back office order page, so the order edit right is required instead of module configuration.
+     *
+     * @return void
+     */
+    protected function authorizeRequest(): void
+    {
+        $this->authorizeOrderEdit();
+    }
 }

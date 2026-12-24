@@ -102,21 +102,33 @@ class AdyenOfficialPayPalUpdateOrderModuleFrontController extends PaymentControl
         return Amount::fromFloat($total, Currency::fromIsoCode($currency->iso_code));
     }
 
+    /**
+     * Copies the products of the shopper's session cart into a temporary cart, so the amount is never taken
+     * from request parameters and the session cart's own delivery address stays unchanged.
+     *
+     * @return Cart
+     *
+     * @throws PrestaShopException
+     */
     private function addProductsToCart(): Cart
     {
-        $currencyId = (int) $this->context->currency->id;
-        $langId = (int) $this->context->language->id;
-        $cart = $this->createEmptyCart($currencyId, $langId);
-        $productId = (int) Tools::getValue('id_product');
-        $productAttributeId = (int) Tools::getValue('id_product_attribute');
-        $quantityWanted = (int) Tools::getValue('quantity_wanted');
+        $sessionCart = $this->context->cart;
+        $products = Validate::isLoadedObject($sessionCart) ? $sessionCart->getProducts() : [];
 
-        if ($quantityWanted === 0) {
-            $quantityWanted = 1;
+        if (empty($products)) {
+            AdyenPrestaShopUtility::die400(['message' => 'Cart is empty.']);
         }
 
-        $customizationId = (int) Tools::getValue('id_customization');
-        $cart->updateQty($quantityWanted, $productId, $productAttributeId, $customizationId);
+        $cart = $this->createEmptyCart((int) $sessionCart->id_currency, (int) $sessionCart->id_lang);
+
+        foreach ($products as $product) {
+            $cart->updateQty(
+                (int) $product['cart_quantity'],
+                (int) $product['id_product'],
+                (int) $product['id_product_attribute'],
+                (int) ($product['id_customization'] ?? 0)
+            );
+        }
 
         return $cart;
     }

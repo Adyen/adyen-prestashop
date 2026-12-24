@@ -80,16 +80,17 @@ class AdyenOfficialPaymentConfigModuleFrontController extends ModuleFrontControl
         $orderId = (int) Tools::getValue('id_order');
         $key = (string) Tools::getValue('key');
 
-        if ($orderId > 0 && $key) {
-            $order = Order::getByCartId($cartId);
+        if ($orderId <= 0 || $key === '') {
+            AdyenPrestaShopUtility::die400(['message' => 'Invalid parameters.']);
+        }
 
-            if ($order->id !== $orderId) {
-                AdyenPrestaShopUtility::die400(['message' => 'Invalid parameters.']);
-            }
+        $order = Order::getByCartId($cartId);
 
-            if (!hash_equals($order->secure_key, $key)) {
-                AdyenPrestaShopUtility::die400(['message' => 'Invalid parameters.']);
-            }
+        if (!Validate::isLoadedObject($order)
+            || (int) $order->id !== $orderId
+            || !hash_equals((string) $order->secure_key, $key)
+        ) {
+            AdyenPrestaShopUtility::die400(['message' => 'Invalid parameters.']);
         }
 
         return $cartId;

@@ -69,11 +69,6 @@ class AdyenOfficialPaymentRedirectModuleFrontController extends PaymentControlle
             $customer = new Customer($cart->id_customer);
         }
 
-        if (!empty($requestData['adyenBillingAddress']) && !empty($requestData['adyenShippingAddress'])) {
-            list($shippingAddressId, $billingAddressId) = $customerService->saveAddresses($customer, $requestData);
-            $cart = $this->updateCart($billingAddressId, $shippingAddressId, $cart);
-        }
-
         $response = CheckoutAPI::get()
             ->paymentRequest((string) $cart->id_shop)
             ->updatePaymentDetails(
@@ -89,6 +84,32 @@ class AdyenOfficialPaymentRedirectModuleFrontController extends PaymentControlle
 
         if (!$response->isSuccessful() && $page === 'thankYou') {
             return;
+        }
+
+        if ($response->getMerchantReference() !== (string) $cart->id) {
+            Logger::logWarning(
+                'Payment details merchant reference does not match the cart from the request.',
+                'Integration',
+                [
+                    new LogContextData('cartId', (string) $cart->id),
+                    new LogContextData('merchantReference', $response->getMerchantReference()),
+                ]
+            );
+
+            if ($page === 'thankYou') {
+                return;
+            }
+
+            $this->errors[] = $this->module->l(
+                'Your payment could not be processed, please resubmit order.',
+                self::FILE_NAME
+            );
+            $this->redirectWithNotifications(Context::getContext()->link->getPageLink('order'));
+        }
+
+        if (!empty($requestData['adyenBillingAddress']) && !empty($requestData['adyenShippingAddress'])) {
+            list($shippingAddressId, $billingAddressId) = $customerService->saveAddresses($customer, $requestData);
+            $cart = $this->updateCart($billingAddressId, $shippingAddressId, $cart);
         }
 
         try {

@@ -4,20 +4,20 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "c93553d50a47c5c0d4dad0b3a288f6f9",
+    "content-hash": "b5e98d4f0cbfd866ef8816eb66544c54",
     "packages": [
         {
             "name": "adyen/integration-core",
-            "version": "2.1.22",
+            "version": "dev-MAIN-2903-triage",
             "source": {
                 "type": "git",
                 "url": "git@github.com:Adyen/adyen-php-plugin-core.git",
-                "reference": "39a2638c94364b4958f002b003ee92ca1a465951"
+                "reference": "c1201f18de0a96136e3c27c040c1eb681f137d8d"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Adyen/adyen-php-plugin-core/zipball/39a2638c94364b4958f002b003ee92ca1a465951",
-                "reference": "39a2638c94364b4958f002b003ee92ca1a465951",
+                "url": "https://api.github.com/repos/Adyen/adyen-php-plugin-core/zipball/c1201f18de0a96136e3c27c040c1eb681f137d8d",
+                "reference": "c1201f18de0a96136e3c27c040c1eb681f137d8d",
                 "shasum": ""
             },
             "require": {
@@ -48,7 +48,7 @@
                 "proprietary"
             ],
             "description": "Core Adyen integration library",
-            "time": "2026-12-14T12:06:56+00:00"
+            "time": "2026-12-17T12:59:54+00:00"
         },
         {
             "name": "adyen/php-webhook-module",
@@ -1753,7 +1753,9 @@
     ],
     "aliases": [],
     "minimum-stability": "dev",
-    "stability-flags": {},
+    "stability-flags": {
+        "adyen/integration-core": 20
+    },
     "prefer-stable": true,
     "prefer-lowest": false,
     "platform": {
@@ -1763,6 +1765,6 @@
         "ext-simplexml": "*",
         "ext-openssl": "*"
     },
-    "platform-dev": [],
-    "plugin-api-version": "2.2.0"
+    "platform-dev": {},
+    "plugin-api-version": "2.9.0"
 }
