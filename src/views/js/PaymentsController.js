@@ -366,13 +366,15 @@ if (!window.AdyenFE) {
              */
             const createHintCell = (items) => {
                 return (cell) => {
-                    return cell.append(
-                        generator.createHint(
-                            `payments.list.multiItemLabel|${items[0]}|${items.length - 1}`,
-                            items.join(', '),
-                            'bottom'
+                    const hint = generator.createHint('', '', 'bottom');
+                    hint.querySelector('.adlp-tooltip').textContent = items.join(', ');
+                    hint.prepend(
+                        document.createTextNode(
+                            translationService.translate('payments.list.multiItemLabel', [items[0], items.length - 1])
                         )
                     );
+
+                    return cell.append(hint);
                 };
             };
 
@@ -408,21 +410,21 @@ if (!window.AdyenFE) {
             const rows = paymentMethods.map((method) => {
                 return [
                     {
-                        label: method.name,
+                        textContent: method.name,
                         className: 'adlm--left-aligned',
                         renderer: (cell) =>
                             cell.prepend(generator.createElement('img', 'adlp-payment-logo', '', {src: method.logo}))
                     },
                     {
-                        label: method.currencies?.length <= 2 ? method.currencies?.join(', ') : '',
+                        textContent: method.currencies?.length <= 2 ? method.currencies?.join(', ') : '',
                         renderer: method.currencies?.length > 2 ? createHintCell(method.currencies) : null
                     },
                     {
-                        label: method.countries?.length <= 2 ? method.countries?.join(', ') : '',
+                        textContent: method.countries?.length <= 2 ? method.countries?.join(', ') : '',
                         renderer: method.countries?.length > 2 ? createHintCell(method.countries) : null
                     },
                     {
-                        label: `payments.paymentTypes.${method.paymentType}`
+                        textContent: translationService.translate(`payments.paymentTypes.${method.paymentType}`)
                     },
                     {
                         renderer: (cell) =>
@@ -845,9 +847,12 @@ if (!window.AdyenFE) {
                     generator.createElement(
                         'h2',
                         '',
-                        'payments.configure.title|' + (method.methodName || method.name),
+                        '',
                         null,
                         [
+                            document.createTextNode(
+                                translationService.translate('payments.configure.title', [method.methodName || method.name])
+                            ),
                             generator.createElement(
                                 'div',
                                 'adlp-status-badge adlt--' + (method.status ? 'active' : 'inactive'),
@@ -860,7 +865,7 @@ if (!window.AdyenFE) {
                 generator.createElement(
                     'p',
                     '',
-                    'payments.configure.description|' + (methodMap[method.code] || method.code)
+                    'payments.configure.description|' + (methodMap[method.code] || encodeURIComponent(method.code))
                 ),
                 generator.createElement('p', 'adlp-flash-message-wrapper')
             );
