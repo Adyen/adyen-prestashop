@@ -100,12 +100,8 @@ class Version177 implements VersionHandler
      * @throws \PrestaShopDatabaseException
      * @throws \PrestaShopException
      */
-    public function updateOrderDetail(
-        \OrderDetail $orderDetail,
-        float $amount,
-        float $amountWithoutTax,
-        int $quantityRefunded
-    ): void {
+    public function updateOrderDetail(\OrderDetail $orderDetail, float $amount, float $amountWithoutTax, int $quantityRefunded): void
+    {
         $orderDetail->total_refunded_tax_incl += $amount;
         $orderDetail->total_refunded_tax_excl += $amountWithoutTax;
         $orderDetail->product_quantity_return += $quantityRefunded;

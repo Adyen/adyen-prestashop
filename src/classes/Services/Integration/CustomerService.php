@@ -11,7 +11,6 @@ use AdyenPayment\Classes\Repositories\CartProductRepository;
 use AdyenPayment\Classes\Repositories\CountryRepository;
 use AdyenPayment\Classes\Services\CheckoutHandler;
 use Customer;
-use PrestaShop\Module\PrestashopCheckout\Exception\PsCheckoutException;
 use PrestaShop\PrestaShop\Core\Domain\Country\Exception\CountryNotFoundException;
 
 /**
@@ -184,7 +183,7 @@ class CustomerService
      *
      * @return \Customer
      *
-     * @throws PsCheckoutException
+     * @throws \Exception
      */
     private function createGuestCustomer(string $email, string $firstName, string $lastName): \Customer
     {
@@ -208,7 +207,7 @@ class CustomerService
         try {
             $customer->save();
         } catch (\Exception $exception) {
-            throw new PsCheckoutException($exception->getMessage(), PsCheckoutException::PSCHECKOUT_EXPRESS_CHECKOUT_CANNOT_SAVE_CUSTOMER, $exception);
+            throw new \Exception('Guest customer could not be saved: ' . $exception->getMessage(), 0, $exception);
         }
 
         return $customer;

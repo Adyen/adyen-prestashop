@@ -33,12 +33,8 @@ class PayPalGuestExpressCheckoutService
      * @throws InvalidPaymentMethodCodeException
      * @throws \Exception
      */
-    public function startGuestPayPalPaymentTransaction(
-        \Cart $cart,
-        float $orderTotal,
-        array $data = [],
-        array $giftCardsData = []
-    ) {
+    public function startGuestPayPalPaymentTransaction(\Cart $cart, float $orderTotal, array $data = [], array $giftCardsData = [])
+    {
         $currency = new PrestaCurrency((int) \Context::getContext()->currency->id);
 
         $response = CheckoutAPI::get()

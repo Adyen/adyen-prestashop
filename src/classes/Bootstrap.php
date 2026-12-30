@@ -179,7 +179,8 @@ class Bootstrap extends BootstrapComponent
             static function () {
                 return new OrderService(
                     ServiceRegister::getService(TransactionHistoryRepository::class),
-                    ServiceRegister::getService(VersionHandler::class)
+                    ServiceRegister::getService(VersionHandler::class),
+                    ServiceRegister::getService(OrderStatusProvider::class)
                 );
             }
         );

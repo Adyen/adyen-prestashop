@@ -260,13 +260,8 @@ class RefundHandler
      *
      * @throws \PrestaShopDatabaseException
      */
-    private static function addOrderSlipDetail(
-        int $orderSlipId,
-        \OrderDetail $orderDetail,
-        int $quantity,
-        float $amount,
-        float $amountWithoutTax
-    ): void {
+    private static function addOrderSlipDetail(int $orderSlipId, \OrderDetail $orderDetail, int $quantity, float $amount, float $amountWithoutTax): void
+    {
         \Db::getInstance()->insert('order_slip_detail', [
             'id_order_slip' => (int) $orderSlipId,
             'id_order_detail' => $orderDetail->id,

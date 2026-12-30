@@ -62,6 +62,8 @@ class AdyenOrderStatusMapping
 
     /**
      * @return int[]
+     *
+     * @throws \PrestaShopException
      */
     public static function getDefaultOrderStatusMap(): array
     {
@@ -76,6 +78,8 @@ class AdyenOrderStatusMapping
      * @param $status
      *
      * @return mixed
+     *
+     * @throws \PrestaShopException
      */
     public static function getPrestaShopOrderStatusId($status)
     {
@@ -84,6 +88,8 @@ class AdyenOrderStatusMapping
 
     /**
      * @return array
+     *
+     * @throws \PrestaShopException
      */
     protected static function mapPrestaStatuses(): array
     {
@@ -94,7 +100,8 @@ class AdyenOrderStatusMapping
                 ?? self::getFirstValidStatus(),
             PaymentStates::STATE_PAID => static::getPrestaShopOrderStatusId(self::PRESTA_PAYMENT_ACCEPTED)
                 ?? self::getFirstValidStatus(),
-            PaymentStates::STATE_FAILED => static::getPrestaShopOrderStatusId(self::PRESTA_PAYMENT_ERROR)
+            PaymentStates::STATE_FAILED => \Configuration::get('PS_OS_ERROR')
+                ?: static::getPrestaShopOrderStatusId(self::PRESTA_PAYMENT_ERROR)
                 ?? self::getFirstValidStatus(),
             PaymentStates::STATE_REFUNDED => static::getPrestaShopOrderStatusId(self::PRESTA_REFUNDED)
                 ?? self::getFirstValidStatus(),
@@ -112,12 +119,17 @@ class AdyenOrderStatusMapping
 
     /**
      * @return array
+     *
+     * @throws \PrestaShopException
      */
     protected static function getStatusMap(): array
     {
         if (!static::$statusMap) {
+            // Statuses are searched by their English names
+            $languageId = (int) \Language::getIdByIso('en') ?: (int) \Configuration::get('PS_LANG_DEFAULT');
+
             static::$statusMap = array_column(
-                \OrderState::getOrderStates(1),
+                \OrderState::getOrderStates($languageId),
                 'id_order_state',
                 'name'
             );
@@ -128,6 +140,8 @@ class AdyenOrderStatusMapping
 
     /**
      * @return string|null
+     *
+     * @throws \PrestaShopException
      */
     protected static function getFirstValidStatus(): ?string
     {

@@ -17,6 +17,7 @@ use Adyen\Core\BusinessLogic\Domain\Payment\Models\MethodAdditionalData\Oney;
 use Adyen\Core\BusinessLogic\Domain\Payment\Models\PaymentMethod;
 use Adyen\Core\BusinessLogic\Domain\Payment\Services\PaymentService;
 use Adyen\Core\BusinessLogic\Domain\Translations\Model\TranslatableLabel;
+use Adyen\Core\Infrastructure\Logger\Logger;
 use Adyen\Core\Infrastructure\ServiceRegister;
 use AdyenPayment\Classes\Repositories\ProductRepository;
 use AdyenPayment\Classes\Services\CheckoutHandler;
@@ -158,12 +159,8 @@ class PaymentController extends \ModuleFrontController
      *
      * @throws \Exception
      */
-    protected function handleSuccessfulPaymentWithAdditionalData(
-        StartTransactionResponse $response,
-        string $type,
-        \Cart $cart,
-        Amount $amount
-    ) {
+    protected function handleSuccessfulPaymentWithAdditionalData(StartTransactionResponse $response, string $type, \Cart $cart, Amount $amount)
+    {
         if ($this->isAjaxRequest() && PaymentMethodCode::scheme()->equals($type)) {
             SessionService::set('cartId', $cart->id);
             SessionService::set('adyenAction', json_encode($response->getAction()));
@@ -245,6 +242,50 @@ class PaymentController extends \ModuleFrontController
     }
 
     /**
+     * @param string $paymentMethodType
+     *
+     * @return PaymentMethod|null
+     *
+     * @throws \Exception
+     */
+    protected function getPaymentMethod(string $paymentMethodType): ?PaymentMethod
+    {
+        if (strpos($paymentMethodType, 'facilypay') !== false) {
+            return $this->getOneyMethod($paymentMethodType);
+        }
+
+        if (in_array($paymentMethodType, ['googlepay', 'paywithgoogle'])) {
+            return $this->getGooglePayMethod();
+        }
+
+        return $this->getPaymentService()->getPaymentMethodByCode($paymentMethodType);
+    }
+
+    /**
+     * @return PaymentService
+     */
+    protected function getPaymentService(): PaymentService
+    {
+        return ServiceRegister::getService(PaymentService::class);
+    }
+
+    /**
+     * @return ProductRepository
+     */
+    protected function getProductRepository(): ProductRepository
+    {
+        return new ProductRepository();
+    }
+
+    /**
+     * @return VersionHandler
+     */
+    protected function getVersionHandler(): VersionHandler
+    {
+        return ServiceRegister::getService(VersionHandler::class);
+    }
+
+    /**
      * @param string $paymentMethodCode
      * @param \Cart $cart
      * @param Amount $amount
@@ -289,6 +330,7 @@ class PaymentController extends \ModuleFrontController
 
         // refresh delivery option list because of guest express checkout
         $cart->getDeliveryOptionList(new \Country($cart->id_address_delivery), true);
+        $this->setCartCarrier($cart, $idCarrier);
 
         /** @var \AdyenOfficial $module */
         $module = $this->module;
@@ -308,9 +350,17 @@ class PaymentController extends \ModuleFrontController
         /** @var \AdyenOfficial $module */
         $module = $this->module;
         $order = new \Order($module->currentOrder);
-        if ((int) $order->id_carrier !== (int) $cart->id_carrier) {
-            $this->updateShippingCost($order, $cart->getPackageShippingCost(), $idCarrier, (int) $inProgressPaymentId);
+        $isShippingCorrected = $idCarrier && !$cart->isVirtualCart() && (int) $order->id_carrier !== $idCarrier;
+        if ($isShippingCorrected) {
+            Logger::logWarning(
+                'Order with ID: ' . $order->id . ' was created with carrier ID: ' . $order->id_carrier
+                . ' instead of the charged carrier ID: ' . $idCarrier . '. Shipping cost is corrected.',
+                'Integration'
+            );
+            $this->updateShippingCost($order, (float) $cart->getPackageShippingCost($idCarrier), $idCarrier);
         }
+
+        $this->syncStateWithPaidAmount($order, $amount, (int) $inProgressPaymentId, $isShippingCorrected);
 
         if ($shouldCalculateSurcharge && $product->active) {
             $product->toggleStatus();
@@ -319,9 +369,91 @@ class PaymentController extends \ModuleFrontController
     }
 
     /**
-     * @param \Order $order
-     * @param float $newCost
+     * Selects the charged carrier on the cart. PrestaShop takes the order carrier from the delivery option and the
+     * total it compares with the paid amount from the carrier ID, so both have to be set.
+     *
+     * @param \Cart $cart
      * @param int $idCarrier
+     *
+     * @return void
+     *
+     * @throws \PrestaShopException
+     */
+    private function setCartCarrier(\Cart $cart, int $idCarrier): void
+    {
+        if (!$idCarrier || $cart->isVirtualCart()) {
+            return;
+        }
+
+        $idAddress = (int) $cart->id_address_delivery;
+        $deliveryOption = $cart->getDeliveryOption(null, true, false);
+        if ((int) $cart->id_carrier === $idCarrier
+            && is_array($deliveryOption)
+            && ($deliveryOption[$idAddress] ?? '') === $idCarrier . ','
+        ) {
+            return;
+        }
+
+        // PrestaShop ignores a carrier that is not offered for the address, so the selection of the shopper is kept
+        if (!isset($cart->getDeliveryOptionList()[$idAddress][$idCarrier . ','])) {
+            return;
+        }
+
+        $cart->setDeliveryOption([$idAddress => $idCarrier . ',']);
+        $cart->id_carrier = $idCarrier;
+        $cart->update();
+        // validateOrder reads the delivery option from the static cache of the cart class
+        $cart->getDeliveryOption(null, false, false);
+    }
+
+    /**
+     * Keeps the order out of the paid flow when the paid amount does not cover the order total.
+     *
+     * @param \Order $order
+     * @param Amount $paidAmount
+     * @param int $inProgressStateId
+     * @param bool $isShippingCorrected
+     *
+     * @return void
+     *
+     * @throws \Exception
+     */
+    private function syncStateWithPaidAmount(\Order $order, Amount $paidAmount, int $inProgressStateId, bool $isShippingCorrected): void
+    {
+        $currency = Currency::fromIsoCode((new \Currency($order->id_currency))->iso_code);
+        $orderAmount = Amount::fromFloat((float) $order->getOrdersTotalPaid(), $currency);
+        $isCovered = $paidAmount->getCurrency()->equal($currency)
+            && $paidAmount->getValue() >= $orderAmount->getValue();
+
+        $errorStateId = (int) \Configuration::get('PS_OS_ERROR');
+        $isInErrorState = $errorStateId && (int) $order->current_state === $errorStateId;
+
+        // The order was flagged only because of the carrier that is corrected in the meantime.
+        if ($isCovered && $isShippingCorrected && $isInErrorState) {
+            $this->changeOrderState($order, $inProgressStateId);
+
+            return;
+        }
+
+        if ($isCovered || $isInErrorState) {
+            return;
+        }
+
+        if (!$errorStateId) {
+            Logger::logError(
+                'Paid amount does not cover the total of the order with ID: ' . $order->id
+                . ', but the payment error status is not configured in PrestaShop.',
+                'Integration'
+            );
+
+            return;
+        }
+
+        $this->changeOrderState($order, $errorStateId);
+    }
+
+    /**
+     * @param \Order $order
      * @param int $idOrderState
      *
      * @return void
@@ -329,7 +461,26 @@ class PaymentController extends \ModuleFrontController
      * @throws \PrestaShopDatabaseException
      * @throws \PrestaShopException
      */
-    private function updateShippingCost(\Order $order, float $newCost, int $idCarrier, int $idOrderState): void
+    private function changeOrderState(\Order $order, int $idOrderState): void
+    {
+        $history = new \OrderHistory();
+        $history->id_order = $order->id;
+        $history->id_employee = 0;
+        $history->changeIdOrderState($idOrderState, $order->id, true);
+        $history->add();
+    }
+
+    /**
+     * @param \Order $order
+     * @param float $newCost
+     * @param int $idCarrier
+     *
+     * @return void
+     *
+     * @throws \PrestaShopDatabaseException
+     * @throws \PrestaShopException
+     */
+    private function updateShippingCost(\Order $order, float $newCost, int $idCarrier): void
     {
         $carrier = new \Carrier($idCarrier);
         $taxRate = (float) $carrier->getTaxesRate(new \Address($order->id_address_delivery));
@@ -340,15 +491,7 @@ class PaymentController extends \ModuleFrontController
         $order->total_shipping_tax_incl = $newCost;
         $order->total_shipping_tax_excl = $taxRate > 0 ? round($newCost / (1 + $taxRate / 100.0), 2) : $newCost;
         $order->total_shipping = $newCost;
-        $order->current_state = (int) $idOrderState;
         $order->update();
-
-        \Db::getInstance()->delete('order_history', 'id_order = ' . (int) $order->id);
-        $history = new \OrderHistory();
-        $history->id_order = $order->id;
-        $history->id_employee = 0;
-        $history->changeIdOrderState($idOrderState, $order->id, true);
-        $history->add();
     }
 
     /**
@@ -413,50 +556,6 @@ class PaymentController extends \ModuleFrontController
     private function methodHasSurcharge(PaymentMethod $method): bool
     {
         return $method->getSurchargeType() !== null && $method->getSurchargeType() !== 'none';
-    }
-
-    /**
-     * @param string $paymentMethodType
-     *
-     * @return PaymentMethod|null
-     *
-     * @throws \Exception
-     */
-    protected function getPaymentMethod(string $paymentMethodType): ?PaymentMethod
-    {
-        if (strpos($paymentMethodType, 'facilypay') !== false) {
-            return $this->getOneyMethod($paymentMethodType);
-        }
-
-        if (in_array($paymentMethodType, ['googlepay', 'paywithgoogle'])) {
-            return $this->getGooglePayMethod();
-        }
-
-        return $this->getPaymentService()->getPaymentMethodByCode($paymentMethodType);
-    }
-
-    /**
-     * @return PaymentService
-     */
-    protected function getPaymentService(): PaymentService
-    {
-        return ServiceRegister::getService(PaymentService::class);
-    }
-
-    /**
-     * @return ProductRepository
-     */
-    protected function getProductRepository(): ProductRepository
-    {
-        return new ProductRepository();
-    }
-
-    /**
-     * @return VersionHandler
-     */
-    protected function getVersionHandler(): VersionHandler
-    {
-        return ServiceRegister::getService(VersionHandler::class);
     }
 
     /**

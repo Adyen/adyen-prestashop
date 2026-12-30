@@ -103,12 +103,8 @@ class Version175 implements VersionHandler
      * @throws \PrestaShopDatabaseException
      * @throws \PrestaShopException
      */
-    public function updateOrderDetail(
-        \OrderDetail $orderDetail,
-        float $amount,
-        float $amountWithoutTax,
-        int $quantityRefunded
-    ): void {
+    public function updateOrderDetail(\OrderDetail $orderDetail, float $amount, float $amountWithoutTax, int $quantityRefunded): void
+    {
         $orderDetail->product_quantity_refunded += $quantityRefunded;
 
         $orderDetail->update();
@@ -232,11 +228,8 @@ class Version175 implements VersionHandler
      * @throws \PrestaShopDatabaseException
      * @throws \PrestaShopException
      */
-    private function calculateShippingAmount(
-        \Order $order,
-        \PrestaShopCollection $orderSlipCollection,
-        \OrderSlip $lastOrderSlip
-    ): float {
+    private function calculateShippingAmount(\Order $order, \PrestaShopCollection $orderSlipCollection, \OrderSlip $lastOrderSlip): float
+    {
         $refundedShipment = 0;
 
         /** @var \OrderSlip $item */

@@ -66,12 +66,7 @@ interface VersionHandler
      *
      * @return void
      */
-    public function updateOrderDetail(
-        \OrderDetail $orderDetail,
-        float $amount,
-        float $amountWithoutTac,
-        int $quantityRefunded
-    ): void;
+    public function updateOrderDetail(\OrderDetail $orderDetail, float $amount, float $amountWithoutTac, int $quantityRefunded): void;
 
     /**
      * Gets refunded amount for specific order detail.

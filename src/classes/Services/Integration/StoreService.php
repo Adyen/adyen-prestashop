@@ -38,10 +38,8 @@ class StoreService implements StoreServiceInterface
      * @param ConfigurationRepository $configurationRepository
      * @param RepositoryInterface $connectionRepository
      */
-    public function __construct(
-        ConfigurationRepository $configurationRepository,
-        RepositoryInterface $connectionRepository
-    ) {
+    public function __construct(ConfigurationRepository $configurationRepository, RepositoryInterface $connectionRepository)
+    {
         $this->configurationRepository = $configurationRepository;
         $this->connectionRepository = $connectionRepository;
     }

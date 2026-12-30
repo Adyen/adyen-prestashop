@@ -239,11 +239,8 @@ class MigrateTransactionHistoryTask extends Task
      * @throws InvalidCurrencyCode
      * @throws InvalidMerchantReferenceException
      */
-    private function updateTransactionHistoryWith(
-        TransactionHistory $transactionHistory,
-        array $notification,
-        array $order
-    ) {
+    private function updateTransactionHistoryWith(TransactionHistory $transactionHistory, array $notification, array $order)
+    {
         $webhook = $this->transformNotificationToWebhook($notification, $order, $transactionHistory);
 
         $transactionHistory->add(
@@ -273,11 +270,8 @@ class MigrateTransactionHistoryTask extends Task
      *
      * @throws InvalidCurrencyCode
      */
-    private function transformNotificationToWebhook(
-        array $notification,
-        array $order,
-        TransactionHistory $transactionHistory
-    ): Webhook {
+    private function transformNotificationToWebhook(array $notification, array $order, TransactionHistory $transactionHistory): Webhook
+    {
         $mode = \ConfigurationCore::get('ADYEN_MODE', null, null, $order['id_shop']);
 
         return new Webhook(

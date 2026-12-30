@@ -373,12 +373,8 @@ function getTestData(string $storeId, string $merchantAccount, $testApiKey): ?Co
  * @throws EmptyStoreException
  * @throws InvalidModeException
  */
-function getLiveData(
-    string $shopId,
-    string $merchantAccount,
-    string $liveApiKey,
-    string $liveUrlPrefix
-): ?ConnectionData {
+function getLiveData(string $shopId, string $merchantAccount, string $liveApiKey, string $liveUrlPrefix): ?ConnectionData
+{
     if (empty($liveApiKey) || empty($liveUrlPrefix)) {
         return null;
     }

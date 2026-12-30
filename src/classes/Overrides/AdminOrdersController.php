@@ -40,13 +40,8 @@ class AdminOrdersController
      *
      * @return array
      */
-    public function insertAdyenPaymentColumn(
-        array $field_list,
-        string $title,
-        string $callback,
-        string $keyColumnName,
-        string $newColumnName
-    ): array {
+    public function insertAdyenPaymentColumn(array $field_list, string $title, string $callback, string $keyColumnName, string $newColumnName): array
+    {
         $pspReferenceElement = [
             'title' => $title,
             'align' => 'text-centre',

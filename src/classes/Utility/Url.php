@@ -27,14 +27,8 @@ class Url
      *
      * @throws \PrestaShopException
      */
-    public static function getAdminUrl(
-        string $controller,
-        string $action,
-        ?string $storeId = null,
-        ?string $methodId = null,
-        ?string $queueItemId = null,
-        bool $ajax = true
-    ): string {
+    public static function getAdminUrl(string $controller, string $action, ?string $storeId = null, ?string $methodId = null, ?string $queueItemId = null, bool $ajax = true): string
+    {
         $url = \Context::getContext()->link->getAdminLink($controller) . '&';
         $params = [
             'ajax' => $ajax,

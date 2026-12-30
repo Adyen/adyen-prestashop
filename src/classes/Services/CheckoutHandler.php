@@ -130,7 +130,7 @@ class CheckoutHandler
     {
         if (\Tools::getValue('controller') === 'paymentconfigexpresscheckout'
             || \Tools::getValue('controller') === 'paymentproduct'
-            || (\Tools::getValue('controller') === 'payment' && !$cart->id_carrier)
+            || (in_array(\Tools::getValue('controller'), ['payment', 'paymentredirect'], true) && !$cart->id_carrier)
         ) {
             if ($cart->id_carrier) {
                 $carrier = new \Carrier($cart->id_carrier);
